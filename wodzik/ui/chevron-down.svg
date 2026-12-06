@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- Wodzik's own drawing: the arrow of drop-down lists; mid grey reads on light and dark themes -->
+  <path d="M4 6 L8 10 L12 6" fill="none" stroke="#8a94a3" stroke-width="1.6" stroke-linecap="round"
+        stroke-linejoin="round"/>
+</svg>

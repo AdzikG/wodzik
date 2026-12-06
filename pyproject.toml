@@ -1,0 +1,21 @@
+[project]
+name = "wodzik"
+dynamic = ["version"]   # the one place is wodzik/__init__.py; the installer reads it too
+description = "On-screen keyboard for Windows driven by the mouse, with Polish and English prediction"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "licenses/*"]
+dependencies = ["PySide6-Essentials>=6.7", "numpy", "pyyaml"]
+
+[project.optional-dependencies]
+dev = ["pytest", "wordfreq", "spylls"]
+
+[tool.setuptools.dynamic]
+version = {attr = "wodzik.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["wodzik*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

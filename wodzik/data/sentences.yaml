@@ -1,0 +1,75 @@
+# Test sentences for KSR measurements (tools/ksr.py).
+potoczne:
+  - Cześć, co u ciebie słychać?
+  - Dzięki, wszystko w porządku.
+  - Będę za dziesięć minut, zaczekaj na mnie.
+  - Nie wiem jeszcze, o której skończę pracę.
+  - Możemy spotkać się jutro po południu?
+  - Zadzwonię do ciebie wieczorem.
+  - Kupiłem chleb, mleko i trochę owoców.
+  - Wczoraj oglądaliśmy bardzo dobry film.
+formalne:
+  - Szanowni Państwo, uprzejmie proszę o przesłanie potwierdzenia.
+  - W załączniku przesyłam wymagane dokumenty.
+  - Spotkanie odbędzie się w poniedziałek o godzinie dziesiątej.
+  - Dziękuję za szybką odpowiedź i poświęcony czas.
+  - Zgodnie z ustaleniami termin realizacji upływa w piątek.
+  - Proszę o informację, czy zaproponowane rozwiązanie jest akceptowalne.
+  - W razie pytań pozostaję do dyspozycji.
+  - Z wyrazami szacunku
+english:
+  - Thanks, I will get back to you tomorrow.
+  - Could you send me the latest version of the file?
+  - The meeting has been moved to next week.
+  - I don't think that is going to work.
+  - Please let me know if you have any questions.
+  - It was great to see you yesterday.
+kod:
+  - for item in items
+  - if value is None
+  - return result
+  - def get_user_name(self)
+  - import numpy as np
+  - print(len(data))
+kod-javascript:
+  - const result = await fetch(url)
+  - export default function App(props)
+  - if (value === null) return false
+  - items.forEach(item => console.log(item))
+  - let count = data.length
+kod-java:
+  - public static void main(String[] args)
+  - private final List<String> names = new ArrayList<>()
+  - return new HashMap<>()
+  - System.out.println(result)
+  - "for (String name : names)"
+kod-csharp:
+  - public async Task<string> GetUserName()
+  - var result = await client.GetAsync(url)
+  - private readonly ILogger logger
+  - Console.WriteLine(value)
+  - foreach (var item in items)
+kod-cpp:
+  - int main(int argc, char argv)
+  - std::vector<int> values
+  - return nullptr
+  - "for (auto item : items)"
+  - printf(value)
+kod-sql:
+  - SELECT name FROM users WHERE id = 1
+  - INSERT INTO users (name, email) VALUES
+  - UPDATE users SET status = 1
+  - SELECT COUNT(*) FROM orders GROUP BY user_id
+  - DELETE FROM sessions WHERE created_at
+kod-html_css:
+  - div class="container"
+  - display flex; justify-content center
+  - background-color white; font-size 16px
+  - a href="index.html"
+  - position absolute; z-index 10
+kod-shell:
+  - git status
+  - git commit -m
+  - git push origin main
+  - Get-ChildItem -Path . -Recurse
+  - cd project && npm install

@@ -1,0 +1,7 @@
+# What the Windows program (tools/build_exe.py) is built with. Edit here, then regenerate the locked list
+# with hashes (see the header of requirements-build.txt).
+numpy==2.4.6
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+PyYAML==6.0.3
+pyinstaller==6.16.0

@@ -1,0 +1,96 @@
+The .svg files in this folder are Phosphor Icons (https://phosphoricons.com), @phosphor-icons/core 2.1.1,
+Bold weight, unmodified except where marked (mirrored); each is renamed after the icon name
+or the Segoe Fluent Icons code the shortcut panel stores:
+
+  undo-2.svg                 arrow-u-up-left-bold.svg
+  redo-2.svg                 arrow-u-up-right-bold.svg
+  save.svg                   floppy-disk-bold.svg
+  scissors.svg               scissors-bold.svg
+  copy.svg                   copy-bold.svg
+  clipboard-paste.svg        clipboard-bold.svg
+  text-select.svg            selection-all-bold.svg
+  search.svg                 magnifying-glass-bold.svg
+  clipboard-list.svg         clipboard-text-bold.svg
+  eraser.svg                 eraser-bold.svg
+  camera.svg                 camera-bold.svg
+  arrow-left-to-line.svg     arrow-line-left-bold.svg
+  arrow-up.svg               arrow-up-bold.svg
+  arrow-right-to-line.svg    arrow-line-right-bold.svg
+  arrow-left.svg             arrow-left-bold.svg
+  arrow-down.svg             arrow-down-bold.svg
+  arrow-right.svg            arrow-right-bold.svg
+  arrow-up-to-line.svg       arrow-line-up-bold.svg
+  arrow-down-to-line.svg     arrow-line-down-bold.svg
+  chevron-left.svg           caret-left-bold.svg
+  chevron-right.svg          caret-right-bold.svg
+  trash.svg                  trash-bold.svg
+  e77f.svg                   text-t-bold.svg
+  e74d.svg                   x-circle-bold.svg
+  e892.svg                   caret-double-left-bold.svg
+  e893.svg                   caret-double-right-bold.svg
+  e898.svg                   caret-line-up-bold.svg
+  e896.svg                   caret-line-down-bold.svg
+  e751.svg                   key-return-bold.svg
+  e7fd.svg                   arrow-fat-line-right-bold.svg
+  e8dd.svg                   text-b-bold.svg
+  e8db.svg                   text-italic-bold.svg
+  e8dc.svg                   text-underline-bold.svg
+  e72b.svg                   arrow-circle-left-bold.svg
+  e72a.svg                   arrow-circle-right-bold.svg
+  e72c.svg                   arrow-clockwise-bold.svg
+  e710.svg                   plus-bold.svg
+  e711.svg                   x-bold.svg
+  e7a7.svg                   arrow-counter-clockwise-bold.svg
+  e8ab.svg                   arrows-left-right-bold.svg
+  e8a3.svg                   magnifying-glass-plus-bold.svg
+  e71f.svg                   magnifying-glass-minus-bold.svg
+  e8a5.svg                   file-plus-bold.svg
+  e8e5.svg                   folder-open-bold.svg
+  e749.svg                   printer-bold.svg
+  e768.svg                   play-pause-bold.svg
+  f8ac.svg                   skip-back-bold.svg
+  f8ad.svg                   skip-forward-bold.svg
+  e71a.svg                   stop-bold.svg
+  e993.svg                   speaker-low-bold.svg
+  e995.svg                   speaker-high-bold.svg
+  e74f.svg                   speaker-slash-bold.svg
+  e8a0.svg                   square-half-bold.svg (mirrored)
+  e89f.svg                   square-half-bold.svg
+  e922.svg                   corners-out-bold.svg
+  e921.svg                   corners-in-bold.svg
+  e8ad.svg                   monitor-arrow-up-bold.svg
+  f5ed.svg                   squares-four-bold.svg
+  e76b.svg                   caret-circle-left-bold.svg
+  e76c.svg                   caret-circle-right-bold.svg
+  e720.svg                   microphone-slash-bold.svg
+  e714.svg                   video-camera-bold.svg
+  e778.svg                   phone-x-bold.svg
+  e7c4.svg                   swap-bold.svg
+  e8bb.svg                   x-square-bold.svg
+  e7f4.svg                   desktop-bold.svg
+  e8b7.svg                   folder-bold.svg
+  e76e.svg                   smiley-bold.svg
+  e713.svg                   gear-bold.svg
+  e9d9.svg                   pulse-bold.svg
+
+MIT License
+
+Copyright (c) 2023 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

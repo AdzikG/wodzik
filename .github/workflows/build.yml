@@ -1,0 +1,98 @@
+# Tests and the Windows build for a release tag v* or a manual run (Actions → build → Run workflow); the files
+# are kept as an artifact, and a tag also prepares a draft release with them, published by hand.
+# PyInstaller's bootloader is compiled here from the source distribution (MSVC on the runner) instead of
+# the prebuilt one in the wheel, which malware uses too and antivirus heuristics flag.
+# Signing (SignPath Foundation) is added here once the project is accepted.
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install locked dependencies, PyInstaller from source with its own bootloader
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          python -m pip install --require-hashes --no-binary pyinstaller -r requirements-build.txt
+          python -m pip install pytest
+
+      - name: Check that the bootloader differs from the prebuilt one in the official wheel
+        run: python -m pip download pyinstaller==6.16.0 --no-deps --only-binary ":all:" --dest wheel
+
+      - name: Compare bootloaders
+        shell: python
+        run: |
+          import hashlib, pathlib, sys, zipfile
+          import PyInstaller
+          name = "bootloader/Windows-64bit-intel/runw.exe"
+          ours = (pathlib.Path(PyInstaller.__file__).parent / name).read_bytes()
+          wheel = next(pathlib.Path("wheel").glob("*.whl"))
+          prebuilt = zipfile.ZipFile(wheel).read(f"PyInstaller/{name}")
+          print("ours    ", hashlib.sha256(ours).hexdigest())
+          print("prebuilt", hashlib.sha256(prebuilt).hexdigest(), wheel.name)
+          sys.exit(0 if ours != prebuilt else "runw.exe is the prebuilt one: the bootloader was not compiled")
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build
+        run: python tools/build_exe.py
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wodzik-unsigned
+          path: |
+            dist/Wodzik-*-setup.exe
+            dist/Wodzik-*.zip
+            dist/Wodzik-*.cdx.json
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: wodzik-unsigned
+          path: files
+
+      - name: Draft release with checksums and the changes of this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          (cd files && sha256sum -- * > SHA256SUMS.txt)
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          test -n "$(tr -d '[:space:]' < notes.md)" || { echo "CHANGELOG.md has no section $version"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Wodzik $version" --notes-file notes.md

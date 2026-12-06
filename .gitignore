@@ -1,0 +1,13 @@
+.venv*/
+__pycache__/
+*.pyc
+.pytest_cache/
+tools/hunspell/
+build/
+dist/
+*.spec
+*.egg-info/
+.playwright-mcp/
+.claude/settings.json
+# exports of user data (Settings -> Privacy), never in the repository
+wodzik-dane*.json

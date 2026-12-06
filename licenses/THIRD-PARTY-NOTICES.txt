@@ -1,0 +1,117 @@
+Wodzik - third-party components and data
+=========================================
+
+Wodzik itself is free software under the GNU General Public License, version 3 or
+later (see LICENSE). It contains, or was built from, the components below. Each keeps its own license; the full texts are in this folder.
+
+
+1. Word lists: wodzik/data/pl.tsv, wodzik/data/en.tsv
+-----------------------------------------------------
+Word frequencies come from wordfreq by Robyn Speer, whose data is licensed under
+Creative Commons Attribution-ShareAlike 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). The two lists are adapted
+(filtered and rounded) and are distributed under the same license, CC BY-SA 4.0.
+
+wordfreq data is derived from Google Books Ngrams (http://books.google.com/ngrams),
+the Leeds Internet Corpus (http://corpus.leeds.ac.uk/list.html), Wikipedia
+(http://www.wikipedia.org), ParaCrawl (https://paracrawl.eu), OPUS OpenSubtitles
+2018 (http://opus.nlpl.eu/OpenSubtitles.php, data from http://www.opensubtitles.org/)
+and the SUBTLEX word lists by Marc Brysbaert et al., which are freely available
+data (http://crr.ugent.be/programs-data/subtitle-frequencies).
+Full attribution and citations: wordfreq-NOTICE.txt. wordfreq code license:
+wordfreq-LICENSE.txt (Apache 2.0; the code itself is not included in Wodzik).
+
+Only words that are also in a Hunspell spelling dictionary were kept:
+
+- Polish: dictionary from sjp.pl, Copyright (C) 2004-2014 Marcin Milkowski,
+  Copyright (C) 2014-2017 Dobry slownik, and the contributors named in
+  pl_PL-Hunspell-sjp-README.txt. Offered under GPL, LGPL, MPL, Apache 2.0 or
+  Creative Commons ShareAlike; see that file.
+- English (en_US): dictionary derived from SCOWL, Copyright 2000-2018 by Kevin
+  Atkinson, with the further copyrights and permission notices (Ispell, Geoff
+  Kuenning; VarCon; WordNet, Princeton University; UKACD, J Ross Beresford; and
+  others) reproduced in full in en_US-Hunspell-SCOWL-README.txt.
+
+
+2. Word pairs and triples: wodzik/data/*.bigrams.npz, wodzik/data/*.trigrams.npz
+--------------------------------------------------------------------------------
+Counts of how often one word follows another (up to 64 followers per word and 16 per
+word pair, each seen at least 3 times). Only the counts are included, no sentences.
+
+Polish (pl.bigrams.npz, pl.trigrams.npz), distributed under CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/), counted from:
+- Tatoeba (https://tatoeba.org), Polish sentences, CC BY 2.0 FR
+  (https://creativecommons.org/licenses/by/2.0/fr/), through OPUS, release v2023-04-12.
+- Wolne Lektury (https://wolnelektury.pl), Fundacja Wolne Lektury: dialogue of the prose
+  and drama texts, which are in the public domain or under CC BY-SA 3.0/4.0 or the Free
+  Art License 1.3 (https://artlibre.org/licence/lal/en/).
+- ParlaMint-PL 4.1, transcripts of the Polish Sejm and Senate 2015-2022, CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/):
+  Erjavec, T. et al. (2024). Multilingual comparable corpora of parliamentary debates
+  ParlaMint 4.1. Slovenian language resource repository CLARIN.SI,
+  http://hdl.handle.net/11356/1912.
+
+English (en.bigrams.npz, en.trigrams.npz), distributed under CC BY 2.0 FR, counted from:
+- Tatoeba (https://tatoeba.org), English sentences, CC BY 2.0 FR, through OPUS,
+  release v2023-04-12.
+
+  Tiedemann, J. (2012). Parallel Data, Tools and Interfaces in OPUS. In Proceedings
+  of the 8th International Conference on Language Resources and Evaluation (LREC 2012).
+
+
+2a. Emoji names and keywords: wodzik/data/emoji_pl.tsv
+------------------------------------------------------
+Polish names and keywords of the emoji from the Unicode Common Locale Data Repository (CLDR),
+release 46, and the list of fully-qualified emoji from Unicode emoji-test.txt 15.1.
+Copyright (c) 2004-2024 Unicode, Inc. Unicode License V3: Unicode-CLDR-LICENSE.txt.
+
+
+3. Qt for Python (PySide6, shiboken6) 6.12.1 and the Qt libraries
+------------------------------------------------------------------
+Copyright (C) The Qt Company Ltd. and other contributors.
+Used under the GNU Lesser General Public License version 3 (LGPL-3.0-only):
+Qt-PySide6-LGPL-3.0.txt, which supplements GPL-3.0.txt.
+The Qt and PySide6 libraries are shipped unmodified as separate files in the
+_internal\PySide6 and _internal\shiboken6 folders of the program. You may replace
+them with another compatible version. The code of others inside them is listed, with its
+licenses, in Qt-third-party.txt. Source code: https://code.qt.io and
+https://download.qt.io/official_releases/QtForPython/.
+
+
+4. Python 3.14 runtime
+----------------------
+Copyright (c) 2001 Python Software Foundation; all rights reserved.
+PSF License Agreement and the licenses of bundled components:
+Python-PSF-LICENSE.txt.
+
+
+5. NumPy 2.4.6
+--------------
+Copyright (c) 2005-2025, NumPy Developers. BSD 3-Clause License, together with
+the licenses of the libraries NumPy bundles (such as OpenBLAS): numpy-LICENSE.txt.
+
+
+6. PyYAML 6.0.3
+---------------
+Copyright (c) 2017-2021 Ingy döt Net, Copyright (c) 2006-2016 Kirill Simonov.
+MIT License: PyYAML-LICENSE.txt.
+
+
+7. Lucide icons 1.73.0: wodzik/ui/icons
+---------------------------------------
+Copyright (c) 2026 Lucide Icons and Contributors. ISC License:
+wodzik/ui/icons/LICENSE.txt. The private mode icon of the top strip is Lucide's hat-glasses, its paths
+written into wodzik/ui/keygrid.py (_INCOGNITO), under the same license.
+
+
+7a. Phosphor Icons 2.1.1 (Bold weight): wodzik/ui/icons/panel
+---------------------------------------------------------------
+Copyright (c) 2023 Phosphor Icons. MIT License: wodzik/ui/icons/panel/LICENSE.txt, which also lists
+which Phosphor file each renamed file is (two are mirrored).
+
+
+8. Inter 4.1 (font): wodzik/ui/fonts/Inter-*.ttf
+------------------------------------------------------
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
+SIL Open Font License 1.1: Inter-OFL.txt (also wodzik/ui/fonts/LICENSE.txt).
+The font files (Regular, Medium, SemiBold, Bold) are unmodified, from extras/ttf of the release Inter-4.1.zip.
