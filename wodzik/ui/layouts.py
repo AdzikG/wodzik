@@ -38,6 +38,7 @@ _PAIRS = {"-": "_", "=": "+", "(": "[", ")": "]", ",": ";", ".": ":", "?": "!", 
 ROW_UNITS = 15.0  # every row of the main grid adds up to this width
 T9_FIELD = 2.4    # width of one T9 letter field
 T9_SIDE = 1.5     # Esc, Tab, Shift, Backspace and Enter beside the fields
+T9_MARKS = ".,?!"  # the T9 key 1: quick clicks step through these, as the letters of a field in multi-tap
 T9_UNITS = 3 * T9_FIELD + 2 * T9_SIDE   # width of the T9 grid; the window narrows by T9_UNITS / ROW_UNITS
 SYMBOLS_LABEL = "&123"  # digits and symbols, as on the Windows touch keyboard
 STYLE_CHOICES = ("a_b", "aB", "Ab", "A_B", "a-b")   # labels of the naming styles, as in engine/code.py
@@ -129,10 +130,11 @@ def _sym(ch: str, width: float = 1.0) -> Key:
 
 
 def _punctuation(width: float = 1.0, letters: bool = False) -> list[Key]:
-    """, . ? after m. On the letters , < . > / ? as on a physical keyboard (; and : have their own key
-    there), a longer hold on / offers ? ! | \\; the symbol layers keep , ; . : ? ! beside their own < > /."""
+    """, . ? after m. On the letters , < . > as on a physical keyboard (; and : have their own key
+    there), then ? with / under Shift (a question mark is typed far more often than a slash), a longer hold
+    on ? offers / ! | \\; the symbol layers keep , ; . : ? ! beside their own < > /."""
     if letters:
-        return [_pair(",<", width), _pair(".>", width), _pair("/?", width, hold=("?", "!", "|", "\\"))]
+        return [_pair(",<", width), _pair(".>", width), _pair("?/", width, hold=("/", "!", "|", "\\"))]
     return [_sym(ch, width) for ch in ",.?"]
 
 
@@ -216,9 +218,11 @@ def _t9_rows(polish: bool = False, space: str = "") -> list[list[Key]]:
     def side(key_id: str, label: str, kind: str, value: str, **extra) -> Key:
         return _special(key_id, label, kind, value, T9_SIDE, **extra)
 
-    # one key, as on a phone: a click types the full stop, a right click (or Alt) the digit 1, a hold offers
-    # the other marks and the digits 1 and 0 (four narrow keys in the field were too small to hit)
-    marks = Key("c:.", ". , ?", "char", ".", T9_FIELD, alt="1", hold=(",", "?", "!", ":", "1", "0"))
+    # one key, as on a phone: a click types the full stop, quick clicks step through T9_MARKS (multi-tap),
+    # a right click (or Alt) types the digit 1, a hold offers 1 first, then the marks (four narrow keys in the
+    # field were too small to hit). Drawn as the letter fields: .,?! with 1 in the corner. 0 is on the space
+    # bar under 8, as on a phone (_t9_bottom).
+    marks = Key("t9:1", T9_MARKS, "marks", "1", T9_FIELD, alt="1", hold=("1", *T9_MARKS, ":"))
     bottom = _t9_bottom("letters", space)
     return [
         [side("esc", "Esc", "key", "esc"), marks, field("2"), field("3"),
@@ -243,7 +247,8 @@ def _t9_bottom(layer: str, space: str = "") -> list[Key]:
                  hold=QUICK_SYMBOLS if letters else ()),
         _special("emoji", "", "layer", "letters" if layer in SMILEY_LAYERS else "smileys", 0.9, svg="smile",
                  tip="Emoji"),
-        Key("space", space, "key", "space", T9_FIELD),   # exactly under the middle column of fields
+        # exactly under the middle column of fields; on the letters 0 as on a phone: right click, hold or Alt
+        Key("space", space, "key", "space", T9_FIELD, alt="0" if letters else ""),
         _special("mod:alt", "Alt", "mod", "alt", 0.9),
         _special("mod:fn", "Fn", "mod", "fn", 0.9),
         _special("voice", ICON_MICROPHONE, "shortcut", "win+h", 0.9, icon=True, svg="mic"),

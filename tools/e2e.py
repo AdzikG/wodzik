@@ -363,7 +363,7 @@ def main() -> int:
             settle(60)
 
         hold_and_pick("layer", "#")
-        hold_and_pick("c:.", "!")
+        hold_and_pick("t9:1", "!")
         expect("held keys reach symbols without leaving the T9 grid", f"dom {other} dobrze #!")
         start = keys.key_rect("layer").center().toPoint()
         QTest.mousePress(keys, Qt.MouseButton.LeftButton, pos=start)

@@ -764,6 +764,13 @@ class Controller(QObject):
                 self.logic.multitap(key.value, T9_KEYS[key.value])   # letter by letter, no dictionary guess
             else:
                 self.logic.t9(key.value)
+        elif key.kind == "marks":   # T9's key 1
+            if self.logic.fn_active:
+                pass   # as a field: no macro on it
+            elif right or self.logic.alt_chars:
+                self.logic.char(key.alt, alt=key.alt)   # the digit 1
+            else:
+                self.logic.multitap(key.value, layouts.T9_MARKS)   # . then , ? ! on quick clicks
         elif key.kind == "add_word":
             if not right:
                 self.composer.add_word()
@@ -797,6 +804,8 @@ class Controller(QObject):
                             alt="" if right or not key.alt.isalpha() else key.alt)
             self._digit_last = (not right and key.value.isdigit() and self.layer in SYMBOL_LAYERS
                                 and not self.logic.fn_active)
+        elif key.id == "space" and key.alt and (right or self.logic.alt_chars) and not self.logic.fn_active:
+            self.logic.char(key.alt, alt=key.alt)   # T9: 0 on the space bar, as on a phone
         elif right:
             return
         elif key.kind == "key":
@@ -891,7 +900,7 @@ class Controller(QObject):
         """A key that may take the focus to another field: Tab, Enter, arrows, shortcuts, macros, any
         key with Ctrl, Alt or Win held. Characters, Space, Backspace, suggestions and the keyboard's own
         keys never do."""
-        if key.kind in ("char", "t9", "key") and (self.logic.fn_active or self.logic.shortcut_held):
+        if key.kind in ("char", "t9", "marks", "key") and (self.logic.fn_active or self.logic.shortcut_held):
             return True
         if key.kind == "key":
             return key.value not in ("space", "back", "back_word")
@@ -1602,8 +1611,6 @@ class Controller(QObject):
         self.window.keys.show_trail = bool(get("typing.swipe_trail"))
         self.window.keys.preview_swipe = bool(get("typing.swipe_preview"))
         autoclick = bool(get("accessibility.autoclick"))
-        # the space bar's gestures are drags with the button down, which auto-click has no use for
-        self.window.keys.space_gestures = bool(get("typing.space_gestures")) and not autoclick
         for grid in (self.window.keys, self.window.suggestions, self.window.shortcuts, self.window.tools,
                      self.bubble.grid, self.menu.grid):
             grid.dwell_ms = int(get("accessibility.dwell_ms")) if autoclick else 0
@@ -1660,8 +1667,7 @@ class Controller(QObject):
             self._apply_options()
             self._apply_toggles()
             self.refresh()
-        elif key in ("typing.hold_ms", "typing.swipe", "typing.swipe_trail", "typing.swipe_preview",
-                     "typing.space_gestures"):
+        elif key in ("typing.hold_ms", "typing.swipe", "typing.swipe_trail", "typing.swipe_preview"):
             self._apply_options()
         elif key in ("typing.number_row", "typing.hold_digits"):
             self._rebuild_static_rows()

@@ -250,3 +250,31 @@ def test_a_rest_on_the_text_preview_opens_the_words_to_edit(tmp_path):
     handle.set_preview("")                           # no text, no pencil: nothing to rest on
     window.grab()
     assert handle._click_area.isEmpty()
+
+
+def test_t9_space_bar_types_0_on_a_hold():
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QMouseEvent
+    grid = KeyGrid(build_theme("dark"))
+    grid.resize(500, 300)
+    grid.set_rows(layouts.key_rows("letters", polish=True, t9=True))
+    clicks = []
+    grid.activated.connect(lambda k, right: clicks.append((k.value, right)))
+    centre = QPointF(grid.key_rect("space").center())
+
+    def mouse(kind, pos):
+        button = Qt.MouseButton.LeftButton
+        buttons = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else button
+        event = QMouseEvent(kind, pos, pos, button, buttons, Qt.KeyboardModifier.NoModifier)
+        {QEvent.Type.MouseButtonPress: grid.mousePressEvent,
+         QEvent.Type.MouseButtonRelease: grid.mouseReleaseEvent}[kind](event)
+
+    mouse(QEvent.Type.MouseButtonPress, centre)   # a click: a space
+    mouse(QEvent.Type.MouseButtonRelease, centre)
+    assert clicks == [("space", False)]
+    clicks.clear()
+    mouse(QEvent.Type.MouseButtonPress, centre)   # held: the 0, as a right click, and nothing on release
+    grid._on_hold()
+    mouse(QEvent.Type.MouseButtonRelease, centre)
+    assert clicks == [("space", True)]
+    grid.deleteLater()

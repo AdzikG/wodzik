@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.10.0.schema.json
+
+PackageIdentifier: PawelGizinski.Wodzik
+PackageVersion: 0.12.1
+PackageLocale: pl-PL
+Publisher: Paweł Giziński
+PublisherUrl: https://wodzik.app
+PrivacyUrl: https://wodzik.app/dane-osobowe.html
+Author: Paweł Giziński
+PackageName: Wodzik
+PackageUrl: https://wodzik.app
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/AdzikG/wodzik/blob/main/LICENSE
+ShortDescription: Klawiatura ekranowa obsługiwana myszką, z pisaniem kliknięciem, przeciągnięciem (swipe) i T9 oraz podpowiadaniem polskich i angielskich słów.
+Description: |-
+  Wodzik to klawiatura ekranowa dla Windows 11 dla osób, które piszą myszką.
+  Klikasz litery, przeciągasz po nich, żeby wpisać całe słowo, albo piszesz na klawiaturze T9.
+  Podpowiada i uzupełnia polskie i angielskie słowa, uczy się Twoich słów i działa bez internetu:
+  nigdy nie łączy się z siecią, a Twoje dane zostają zaszyfrowane na Twoim komputerze.
+Tags:
+- dostępność
+- klawiatura
+- klawiatura-ekranowa
+- polski
+- swipe
+- t9
+ReleaseNotesUrl: https://github.com/AdzikG/wodzik/releases/tag/v0.12.1
+ManifestType: locale
+ManifestVersion: 1.10.0

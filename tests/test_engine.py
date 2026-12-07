@@ -1106,6 +1106,25 @@ def test_multitap_keeps_the_capital_and_feeds_the_suggestions(kb):
     assert kb.out.buffer == "to. Dm"
 
 
+def test_quick_clicks_on_t9_key_1_step_through_the_marks(kb):
+    typed(kb, "to")
+    kb.multitap("1", ".,?!")
+    assert kb.out.buffer == "to." and kb.composer.cap_pending
+    kb.multitap("1", ".,?!")
+    assert kb.out.buffer == "to," and not kb.composer.cap_pending
+    kb.multitap("1", ".,?!")
+    kb.multitap("1", ".,?!")
+    assert kb.out.buffer == "to!" and kb.composer.cap_pending
+
+
+def test_a_mark_stepped_after_a_swiped_word_keeps_the_space_after_it(kb):
+    kb.swipe(["dom"])
+    assert kb.out.buffer == "dom "
+    kb.multitap("1", ".,?!")
+    kb.multitap("1", ".,?!")
+    assert kb.out.buffer == "dom, "
+
+
 def test_multitap_with_ctrl_is_a_shortcut(kb):
     kb.toggle_mod("ctrl")
     kb.multitap("2", "abc")

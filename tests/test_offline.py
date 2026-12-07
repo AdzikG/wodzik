@@ -65,4 +65,17 @@ def test_the_exe_carries_version_details():
     info = eval(build_exe.version_info("1.2.3"), vars(vi))   # how PyInstaller reads --version-file
     assert info.ffi.fileVersionMS == (1 << 16) | 2 and info.ffi.fileVersionLS == 3 << 16
     text = str(info)
-    assert "'CompanyName', 'Pawel Gizinski'" in text and "'ProductVersion', '1.2.3'" in text
+    assert "'CompanyName', 'Paweł Giziński'" in text and "'ProductVersion', '1.2.3'" in text
+
+
+def test_msix_manifest_matches_the_startup_code():
+    import string
+    import xml.etree.ElementTree as ET
+    from wodzik import autostart
+    assert build_exe.msix_version("0.12.1") == "0.12.1.0" and build_exe.msix_version("1.2") == "1.2.0.0"
+    template = (Path(build_exe.ROOT) / "installer" / "msix" / "AppxManifest.xml").read_text(encoding="utf-8")
+    root = ET.fromstring(string.Template(template).substitute(build_exe.MSIX_IDENTITY, VERSION="1.2.3.0"))
+    task = next(e for e in root.iter() if e.tag.endswith("}StartupTask"))
+    assert task.get("TaskId") == autostart.TASK_ID
+    startup = next(a for a in root.iter() if a.tag.endswith("}Application") and a.get("Id") == "WodzikStartup")
+    assert startup.get("{http://schemas.microsoft.com/appx/manifest/uap/windows10/10}Parameters") == autostart.MINIMIZED

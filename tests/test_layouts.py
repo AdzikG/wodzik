@@ -55,7 +55,7 @@ def test_the_right_edge_and_the_corner():
     assert pairs[0][-2:] == [("-", "_"), ("=", "+")]
     assert pairs[1][-2:] == [("[", "{"), ("]", "}")]
     assert pairs[2][-2:] == [(";", ":"), ("'", '"')]
-    assert pairs[3][-3:] == [(",", "<"), (".", ">"), ("/", "?")]
+    assert pairs[3][-3:] == [(",", "<"), (".", ">"), ("?", "/")]
     sym = layouts.key_rows("sym1", polish=True, numbers=True)   # the symbol layers keep ( )
     assert [k.value for k in sym[1][-3:-1]] == ["[", "]"] and [k.value for k in sym[2][-3:-1]] == ["(", ")"]
     assert {k.label for k in full[3] if k.id == "shift"} == {"Shift"}
@@ -89,18 +89,18 @@ def test_enter_spans_two_rows_under_backspace():
 def test_no_more_than_three_keys_after_m_and_two_characters_a_key():
     rows = layouts.key_rows("letters", polish=True)
     third = [k.value for k in rows[2]]
-    assert third[third.index("m") + 1:-1] == [",", ".", "/"]
+    assert third[third.index("m") + 1:-1] == [",", ".", "?"]
     for layer in ("letters", "sym1", "sym2"):
         for row in layouts.key_rows(layer, polish=True):
             for key in row:
                 if key.kind == "char" and not key.value.isalpha():
                     assert len(key.alt) <= 1, key   # one character in the corner
-                    assert len(key.options) <= 1 or (layer, key.value) in {("letters", "/"), ("sym1", "?"),
+                    assert len(key.options) <= 1 or (layer, key.value) in {("letters", "?"), ("sym1", "?"),
                                                                            ("sym2", "?")}, key
     keys = {k.value: k for row in rows for k in row}
-    assert keys["/"].options == ("?", "!", "|", "\\")   # a longer hold: ? by default, ! | \ to pick
+    assert keys["?"].options == ("/", "!", "|", "\\")   # a longer hold: / by default, ! | \ to pick
     assert (keys[";"].alt, keys["'"].alt, keys["-"].alt, keys["="].alt) == (":", '"', "_", "+")
-    assert (keys[","].alt, keys["."].alt, keys["/"].alt) == ("<", ">", "?")
+    assert (keys[","].alt, keys["."].alt, keys["?"].alt) == ("<", ">", "/")
     sym = {k.value: k for row in layouts.key_rows("sym1", polish=True) for k in row}
     assert (sym["("].alt, sym[")"].alt, sym[","].alt, sym["."].alt, sym["?"].alt) == ("[", "]", ";", ":", "!")
     assert (sym["+"].alt, sym["<"].alt, sym[">"].alt, sym['"'].alt) == ("±", "≤", "≥", "„")
@@ -141,11 +141,17 @@ def test_shift_types_the_corner_character_of_symbol_keys_only():
     keys = {k.value: k for row in layouts.key_rows("letters", polish=True) for k in row if k.kind == "char"}
     assert shift_symbol(keys[";"]) and shift_symbol(keys[","])
     assert not shift_symbol(keys["e"]) and not shift_symbol(keys["q"])   # ę and the digit are Alt's and the hold's
-    t9 = {k.value: k for row in layouts.key_rows("letters", polish=True, t9=True) for k in row if k.kind == "char"}
-    # one key in place of key 1, as on a phone: a full stop, 1 on a right click, the rest on a hold
-    mark = t9["."]
-    assert mark.alt == "1" and not shift_symbol(mark) and {",", "?", "1", "0"} <= set(mark.options)
-    assert sum(k.kind == "char" for k in layouts.key_rows("letters", polish=True, t9=True)[0]) == 1
+    # one key in place of key 1, as on a phone: .,?! drawn as a letter field, 1 on a right click and first on a hold
+    first = layouts.key_rows("letters", polish=True, t9=True)[0]
+    mark = next(k for k in first if k.kind == "marks")
+    assert (mark.id, mark.label, mark.alt) == ("t9:1", ".,?!", "1") and not shift_symbol(mark)
+    assert mark.options[0] == "1" and {".", ",", "?", "!"} <= set(mark.options) and "0" not in mark.options
+    # 0 under 8, on the space bar, as on a phone; the digit layer has its own 0
+    space = next(k for k in layouts.key_rows("letters", polish=True, t9=True)[-1] if k.id == "space")
+    assert space.alt == "0" and space.options == ("0",)
+    assert not any(k.alt for row in layouts.key_rows("sym1", polish=True, t9=True) for k in row if k.id == "space")
+    assert not any(k.kind == "char" for k in first)
+    assert "1" not in layouts.t9_centers()   # no swipe reads it as a letter field
 
 
 def test_caps_lock_capitals_letters_only():
@@ -155,6 +161,13 @@ def test_caps_lock_capitals_letters_only():
     assert logic.uppercase and logic._capital() and logic.mods["shift"] == 0
     logic.toggle_caps()
     assert not logic.caps
+
+
+def test_caps_lock_swipes_a_word_in_capitals():
+    out = BufferOutput()
+    logic = KeyboardLogic(out, Composer(Predictor.__new__(Predictor), out))
+    logic.toggle_caps()
+    assert logic.swipe_cased(["wyraz", "wyrazy"]) == ["WYRAZ", "WYRAZY"]
 
 
 def test_a_double_click_on_shift_turns_caps_lock_on_in_the_full_layout():

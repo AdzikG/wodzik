@@ -1239,7 +1239,9 @@ class SettingsDialog(QDialog):
 
         def toggle_start(on: bool) -> None:
             ok = autostart.set_enabled(on)
-            start_status.setText("Klawiatura startuje po zalogowaniu" if ok else "Windows nie pozwolił zmienić autostartu")
+            refused = ("Włącz Wodzika w Ustawieniach Windows → Aplikacje → Autostart" if autostart.packaged()
+                       else "Windows nie pozwolił zmienić autostartu")
+            start_status.setText("Klawiatura startuje po zalogowaniu" if ok else refused)
             start_status.setProperty("error", not ok)
             start_status.style().polish(start_status)
             if not ok:
@@ -1313,11 +1315,7 @@ class SettingsDialog(QDialog):
                 self._when(self._item("Podgląd słowa", "Pasek pokazuje słowo już podczas swipe'a. Puszczenie "
                                       "przycisku na słowie w pasku wpisuje właśnie je.",
                                       self._switch("typing.swipe_preview")),
-                           lambda get: get("typing.swipe"), "typing.swipe"),
-                self._when(self._item("Gesty na spacji", "Przeciągnięcie ze spacji w lewo to Backspace, w prawo "
-                                      "Enter. Nie działa przy włączonym autokliku.",
-                                      self._switch("typing.space_gestures")),
-                           lambda get: not get("accessibility.autoclick"), "accessibility.autoclick")),
+                           lambda get: get("typing.swipe"), "typing.swipe")),
             "Klawisze",
             self._card(
                 self._item("Układ pełny", "Jak klawiatura fizyczna: osobny rząd cyfr z Esc i =, "

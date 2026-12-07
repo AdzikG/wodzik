@@ -76,7 +76,7 @@ DEFAULTS: dict[str, Any] = {
     # code_styles: naming style chosen per language, when not the language's default
     # t9_available / code_available: the mode can be switched on from the tool strip at all
     "typing": {"language": "pl", "mode": "qwerty", "t9_multitap": False, "hold_ms": 400, "swipe": True,
-               "swipe_trail": True, "swipe_preview": True, "space_gestures": False, "profile": "text", "code_language": "python", "code_styles": {},
+               "swipe_trail": True, "swipe_preview": True, "profile": "text", "code_language": "python", "code_styles": {},
                "t9_available": False, "code_available": False, "auto_digits": True,   # numbers field: &123
                "letters_after_digits": True,   # &123: a space after a digit brings the letters back
                "word_backspace": False,    # a hold on Backspace deletes words, a click one character
@@ -183,6 +183,10 @@ def fits(key: str, value: Any) -> bool:
     return key not in CHOICES or value in CHOICES[key]
 
 
+# Options removed in later versions, dropped from a loaded file
+REMOVED = ("typing.space_gestures",)   # the space bar's drags (Backspace, Enter), removed 2026-12-07
+
+
 def _sanitize(data: dict) -> None:
     """A loaded file: values of the wrong type or out of their limits go back to their defaults."""
     for section, default in DEFAULTS.items():
@@ -230,6 +234,10 @@ class Settings:
                     raise ValueError("the top level must be a mapping")
                 self.data = _merge(DEFAULTS, loaded)
                 _sanitize(self.data)
+                for gone in REMOVED:   # options of earlier versions: not kept, not exported
+                    section, _, key = gone.partition(".")
+                    if isinstance(self.data.get(section), dict) and self.data[section].pop(key, None) is not None:
+                        self.dirty = True
                 if self.data.get("shortcuts") == _FIRST_SHORTCUTS:   # never customised: take the new panel
                     self.data["shortcuts"] = copy.deepcopy(SHORTCUTS)
                     self.dirty = True

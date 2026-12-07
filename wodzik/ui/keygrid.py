@@ -234,8 +234,6 @@ TRACE_REST_UNITS = 0.3        # a swipe by resting ends when the cursor stays th
 TRACE_SHOW_MS = 250           # ... and its countdown shows only after the cursor has stood still this long
 SWIPE_START_UNITS = 0.45  # a drag this long (in key widths) that leaves the pressed key is a swipe
 SWIPE_PREVIEW_MS = 100    # while a swipe goes on, its path so far is sent this often (swipe_moved)
-SPACE_SWIPE_UNITS = 1.0   # a sideways drag this long from the space bar: left Backspace, right Enter
-SPACE_WORD_UNITS = 1.5    # each further stretch this long to the left deletes one more word instead
 # The swipe trail is a ribbon: one smooth outline in a single colour, wider where the cursor went slowly,
 # narrowing to nothing over the points the cursor passed TRAIL_FADE_S ago. Where the cursor stops, or once
 # the button is up, the tail draws itself in towards the head.
@@ -540,13 +538,6 @@ class KeyGrid(QWidget):
         #                                 True on release: it took the swipe, `swiped` is not emitted
         self._preview = QTimer(self)
         self._preview.timeout.connect(self._preview_tick)
-        self._space_gestures = False    # a sideways drag from the space bar: Backspace (left), Enter (right)
-        self._space_from: QPointF | None = None   # where the press on the space bar began
-        # where the drag is now: 1 Enter, -1 Backspace, -1 - n n words, 0 a plain space
-        self._space_dir = 0
-        # deletions already sent during this drag (1 a character, 1 + n then n words): they happen as
-        # the drag goes left, not on release; going back right undoes nothing
-        self._space_done = 0
         self._popup: tuple | None = None   # (key, its alternatives, their cells) while a choice is open
         self._popup_choice: int | None = None
         self._fade = QTimer(self)        # animation frames of a swipe: the trail grows and fades
@@ -683,17 +674,6 @@ class KeyGrid(QWidget):
         if not self._glows and not self._springs:
             self._anim.stop()
 
-    @property
-    def space_gestures(self) -> bool:
-        return self._space_gestures
-
-    @space_gestures.setter
-    def space_gestures(self, on: bool) -> None:
-        if on != self._space_gestures:
-            self._space_gestures = on
-            self._base = None   # the hints at the ends of the space bar come or go
-            self.update()
-
     def set_rows(self, rows: list[list[Key]], flow: bool = False, heights: list[float] | None = None) -> None:
         """flow: one row whose keys are as wide as their labels and that scrolls sideways when
         it does not fit (the suggestion bar); otherwise a grid of equal units.
@@ -709,7 +689,6 @@ class KeyGrid(QWidget):
         self._springs.clear()
         self._anim.stop()
         self._trail, self._swiping, self._ghost = None, False, None
-        self._space_from, self._space_dir, self._space_done = None, 0, 0
         self._popup = None
         self._fade.stop()
         self._repeat.stop()
@@ -1039,13 +1018,6 @@ class KeyGrid(QWidget):
                 self._popup_choice = chosen
                 self.update()
             return
-        if self._space_from is not None and self._pressed is not None:
-            direction = self._space_direction(event.position())
-            if direction != self._space_dir:
-                self._space_dir = direction
-                self._delete_to(-direction)
-                self._update_keys(self._pressed)   # the space bar shows what was deleted, or the Enter to come
-            return   # no other key lights up under the drag
         if self._trail is not None and self._pressed is not None:
             pos = event.position()
             last = self._trail[-1]
@@ -1110,9 +1082,6 @@ class KeyGrid(QWidget):
                      and (key.kind == "t9" or key.kind == "char" and len(key.value) == 1 and key.value.isalpha()))
         self._trail = [event.position()] if can_swipe else None
         self._trail_times = [time.monotonic()]
-        space = (self._space_gestures and key is not None and key.id == "space" and not self._pressed_right
-                 and self.macro_keys is None)
-        self._space_from, self._space_dir, self._space_done = (event.position() if space else None), 0, 0
         scrollable = self._flow and not self._pressed_right and self._content > self.width()
         self._drag = (event.position().x(), self._scroll, False) if scrollable else None
         if key and key.repeat:
@@ -1147,14 +1116,6 @@ class KeyGrid(QWidget):
         else:
             self._fade.stop()
         self.update()
-        space_from, direction, done = self._space_from, self._space_dir, self._space_done
-        self._space_from, self._space_dir, self._space_done = None, 0, 0
-        if space_from is not None and key is not None and (direction or done):
-            self._hover = self._key_at(event.position())
-            target = self._space_target(1)
-            if direction == 1 and not done and target is not None:   # Enter, only if nothing was deleted
-                self.activated.emit(target, False)
-            return
         if self._popup is not None:
             options, choice = self._popup[1], self._popup_choice
             self._popup = None
@@ -1202,29 +1163,6 @@ class KeyGrid(QWidget):
             self._update_keys(previous, key)
         return key
 
-    def _space_direction(self, pos: QPointF) -> int:
-        """1 (Enter), -1 (Backspace) or -1 - n (n words) for a drag from the space bar that went far
-        enough sideways and more sideways than up or down; 0 otherwise."""
-        dx, dy = pos.x() - self._space_from.x(), pos.y() - self._space_from.y()
-        if abs(dx) < self._unit * SPACE_SWIPE_UNITS or abs(dx) <= 2 * abs(dy):
-            return 0
-        if dx > 0:
-            return 1
-        return -1 - int((-dx - self._unit * SPACE_SWIPE_UNITS) // (self._unit * SPACE_WORD_UNITS))
-
-    def _delete_to(self, level: int) -> None:
-        """The drag went left to `level` (1 a character, 1 + n n words): send the deletions not sent yet,
-        a word as a hold on Backspace deletes it."""
-        target = self._space_target(-1)
-        while target is not None and self._space_done < level:
-            self._space_done += 1
-            self.activated.emit(target if self._space_done == 1 else replace(target, value="back_word"), False)
-
-    def _space_target(self, direction: int) -> Key | None:
-        """The grid's own Backspace or Enter key: a gesture on the space bar acts as a click on it."""
-        wanted = "back" if direction < 0 else "enter"
-        return next((key for _, key in self._cells if key is not None and key.id == wanted), None)
-
     def _on_hold(self) -> None:
         """The key was held long enough: type the alternative now, the release adds nothing."""
         key = self._pressed
@@ -1271,7 +1209,7 @@ class KeyGrid(QWidget):
     def _popup_default(key: Key) -> int | None:
         """What releasing on the key itself picks: the first option of a character key, nothing on
         keys that do something else when clicked (the symbols key with its row of quick symbols)."""
-        return 0 if key.kind in ("char", "t9") else None
+        return 0 if key.kind in ("char", "t9", "marks") else None
 
     def _on_repeat(self) -> None:
         if self._pressed is None:
@@ -1454,7 +1392,7 @@ class KeyGrid(QWidget):
             self._dwell_start(key, self.dwell_ms)
         elif (key.repeat or key.hold_value) and self._dwell_count <= DWELL_REPEAT_MAX:
             self._dwell_start(key, max(DWELL_REPEAT_MIN_MS, self.dwell_ms // 2))
-        elif self.dwell_repeat and (key.kind in ("char", "t9") or key.id == "space"):   # typing keys only
+        elif self.dwell_repeat and (key.kind in ("char", "t9", "marks") or key.id == "space"):   # typing keys only
             self._dwell_start(key, 2 * self.dwell_ms)
         else:
             self._dwell_key = None
@@ -2147,7 +2085,7 @@ class KeyGrid(QWidget):
             rest = t.key_special
         elif key.kind == "char" and not key.label.isalpha():
             rest = _blend(t.key, t.key_special, SYMBOL_SHADE if t.dark else SYMBOL_SHADE_LIGHT)
-        elif key.kind in ("char", "t9") and t.dark:
+        elif key.kind in ("char", "t9", "marks") and t.dark:   # T9's .,?! as its letter fields
             rest, lit = _blend(t.key, t.key_hover, LETTER_LIFT), _blend(t.key_hover, t.text, LETTER_HOVER)
         if state or held_alt:
             fill, ink = (t.on_fill, t.accent) if t.tactile else (t.accent, t.accent_text)
@@ -2174,7 +2112,7 @@ class KeyGrid(QWidget):
                 color = _blend(ground, QColor(color.red(), color.green(), color.blue()), color.alphaF())
             p.setPen(color)
 
-        fn_char = self.macro_keys is not None and key.kind in ("char", "t9")
+        fn_char = self.macro_keys is not None and key.kind in ("char", "t9", "marks")
         macro = fn_char and key.kind == "char" and key.value in self.macro_keys   # a T9 field holds none: dimmed
         # Alt: the letter or digit in the corner is in front (ń, a T9 field's digit)
         swapped = self.alt_mode and key.alt.isalnum() and not held_alt and not fn_char
@@ -2188,7 +2126,7 @@ class KeyGrid(QWidget):
         elif fn_char and not macro:
             ink = t.text_dim
         # Alt: a character key without a letter or digit of its own to give types nothing useful: greyed
-        alt_idle = self.alt_mode and key.kind in ("char", "t9") and not swapped and not fn_char
+        alt_idle = self.alt_mode and key.kind in ("char", "t9", "marks") and not swapped and not fn_char
         if (key.id in self.dimmed or alt_idle) and not state:
             ink = self._faint(DIMMED_ALPHA) if caps else t.text_dim   # in place, plainly unavailable
         seam = self._seams.get(id(key)) if self._flow else None
@@ -2259,18 +2197,9 @@ class KeyGrid(QWidget):
         stacked = hints and shift_symbol(key) and not key.extra and rect.height() >= rect.width() * 0.75
         label = (key.label if stacked else key.alt if swapped or shifted else key.options[0] if held_alt
                  else key.label)
-        if key.svg and key.icon:   # the glyph is only the fallback name of the drawn icon (space bar hints)
+        if key.svg and key.icon:   # the glyph is only the fallback name of the drawn icon
             label = ""
         icon = key.icon
-        if pressed and key.id == "space" and (self._space_dir or self._space_done):
-            # a drag that deleted (how much), or will send Enter on release
-            target = self._space_target(-1 if self._space_done else self._space_dir)
-            if target is not None and self._space_done > 1:
-                label, icon, ink = f"⌫ {word_count(self._space_done - 1)}", False, t.accent
-            elif target is not None:
-                label, icon, ink = target.label, target.icon, t.accent
-        elif key.id == "space" and self._space_gestures:
-            self._paint_space_hints(p, rect, size, icon_font)
         if not label:
             if state == "locked":   # an icon-only modifier (Win) still shows that it is locked
                 self._paint_lock_bar(p, rect, ink)
@@ -2300,7 +2229,7 @@ class KeyGrid(QWidget):
                         ink = self._faint(CAP_NAME_ALPHA)
                         pen(ink)
             else:
-                px = size if len(label) <= 2 or key.kind == "t9" else size * 0.72  # T9 fields have the room
+                px = size if len(label) <= 2 or key.kind in ("t9", "marks") else size * 0.72  # T9 fields have the room
                 if key.kind == "char" and (stacked or label.isdigit()):
                     # digits and symbols smaller and lighter than the letters (the design's variant A)
                     px *= DIGIT_SIZE if label.isdigit() else SYMBOL_SIZE
@@ -2312,9 +2241,6 @@ class KeyGrid(QWidget):
             text_font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, spacing)
             if len(label) > 2:  # shrink long labels to fit the key; short ones always fit
                 room = rect.width() - 6
-                if key.id == "space" and self._space_gestures:
-                    # between the Backspace and Enter hints at the ends (see _paint_space_hints)
-                    room = rect.width() - 2 * (rect.height() * 0.3 + max(7, round(size * 0.5)) + 6)
 
                 def advance(text: str) -> float:
                     measure = (text, round(px), key.emphasis)
@@ -2331,7 +2257,9 @@ class KeyGrid(QWidget):
             text_font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 100.0)   # shared: plain for the next use
         # a low key has no room for the hint above its character: the two go side by side, the character
         # left of the middle, the hint right of it
-        side_hint = bool(key.alt) and not key.extra and rect.height() < rect.width() * 0.75 and hints
+        # (not on the space bar: its 0 goes in the corner, clear of the language in the middle)
+        side_hint = (bool(key.alt) and not key.extra and rect.height() < rect.width() * 0.75 and hints
+                     and key.id != "space")
         mark = self.tap_mark
         if mark and mark[0] == key.id and label == key.label and 0 <= mark[1] < len(label) and not icon:
             self._paint_marked(p, rect, label, mark[1], ink)
@@ -2515,18 +2443,6 @@ class KeyGrid(QWidget):
         p.setPen(t.text)
         shown = QFontMetricsF(text_font).elidedText(name, Qt.TextElideMode.ElideRight, body.width())
         p.drawText(body, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
-
-    def _paint_space_hints(self, p: QPainter, rect: QRectF, size: float, icon_font: QFont) -> None:
-        """Faint Backspace and Enter icons at the ends of the space bar: where its drags lead."""
-        font = QFont(icon_font)
-        font.setPixelSize(max(7, round(size * 0.5)))
-        p.setFont(font)
-        p.setPen(self.theme.text_dim)
-        inner = rect.adjusted(rect.height() * 0.3, 0, -rect.height() * 0.3, 0)
-        for direction, align in ((-1, Qt.AlignmentFlag.AlignLeft), (1, Qt.AlignmentFlag.AlignRight)):
-            target = self._space_target(direction)
-            if target is not None:
-                p.drawText(inner, align | Qt.AlignmentFlag.AlignVCenter, target.label)
 
     @staticmethod
     def _paint_lock_bar(p: QPainter, rect: QRectF, ink: QColor) -> None:

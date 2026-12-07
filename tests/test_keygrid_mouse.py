@@ -1,3 +1,4 @@
+"""KeyGrid under the mouse: a hold, the space bar (no gestures since 2026-12-07); word counts, media keys."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -24,7 +25,6 @@ def grid():
     grid.set_rows(key_rows("letters", polish=True))
     grid.resize(860, 240)
     grid.grab()   # lays the keys out
-    grid.space_gestures = True
     sent = []
     grid.activated.connect(lambda key, right: sent.append(key.id))
     return grid, sent
@@ -51,38 +51,11 @@ def test_hold_on_shift_locks_it(grid):
     assert kinds == ["mod_lock"]                       # the release adds no click
 
 
-def test_space_drags(grid):
+def test_a_drag_along_the_space_bar_is_a_space_not_a_gesture(grid):
     grid, sent = grid
-    unit = grid.key_rect("c:q").width()
-    drag(grid, -1.5 * unit)
-    drag(grid, 1.5 * unit)
-    drag(grid, 0.3 * unit)                  # a click that slid a little: still a space
-    drag(grid, 1.5 * unit, -1.0 * grid.key_rect("c:q").height())   # mostly upwards: no gesture
-    assert sent[:3] == ["back", "enter", "space"] and len(sent) == 3
-
-
-def test_deleting_happens_during_the_drag(grid):
-    grid, sent = grid
-    values = []
-    grid.activated.connect(lambda key, right: values.append(key.value))
-    unit = grid._unit   # a key with its gap
-    start = grid.key_rect("space").center()
-
-    def move(dx):
-        grid.mouseMoveEvent(mouse(QEvent.Type.MouseMove, QPointF(start.x() + dx * unit, start.y())))
-
-    grid.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, start))
-    move(-1.2)
-    assert values == ["back"]                         # at once, the button still down
-    move(-2.6)
-    assert values == ["back", "back_word"]            # 1 + 1.5 keys: a word
-    move(-1.2)
-    move(-2.6)
-    assert values == ["back", "back_word"]            # back and forth again: nothing twice
-    move(-4.2)
-    move(1.5)                                         # over to the Enter side after deleting
-    grid.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, start, Qt.MouseButton.NoButton))
-    assert values == ["back", "back_word", "back_word"]   # no Enter, no space
+    drag(grid, -1.5 * grid.key_rect("c:q").width())     # once Backspace, now still on the bar: a space
+    drag(grid, 1.5 * grid.key_rect("c:q").width())      # once Enter
+    assert sent == ["space", "space"]
 
 
 def test_word_counts():
@@ -93,10 +66,3 @@ def test_media_keys_are_extended_virtual_keys():
     from wodzik import winapi
     assert winapi.vk_of("media_play") == 0xB3 and winapi.vk_of("volume_up") == 0xAF
     assert all(vk in winapi._EXTENDED for vk in winapi.MEDIA_KEYS.values())
-
-
-def test_space_gestures_off(grid):
-    grid, sent = grid
-    grid.space_gestures = False
-    drag(grid, -0.5 * grid.key_rect("c:q").width())
-    assert sent == ["space"]

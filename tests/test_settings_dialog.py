@@ -160,10 +160,8 @@ def test_settings_that_depend_on_another_are_greyed_out_with_it(dialog):
 
     settings = dialog.settings
     assert not row("Czas zatrzymania").isEnabled() and not row("Ten sam klawisz bez zjeżdżania").isEnabled()
-    assert row("Gesty na spacji").isEnabled()
     settings.set("accessibility.autoclick", True)
     assert row("Czas zatrzymania").isEnabled() and row("Ten sam klawisz bez zjeżdżania").isEnabled()
-    assert not row("Gesty na spacji").isEnabled()
     settings.set("typing.number_row", True)
     assert not row("Cyfry w polach liczbowych").isEnabled()
     settings.set("typing.swipe", False)
@@ -260,3 +258,10 @@ def test_the_support_button_only_opens_the_browser(dialog, monkeypatch):
     monkeypatch.setattr("os.startfile", opened.append)
     buttons(page(dialog, "Ogólne"))["Postaw kawę"].click()
     assert opened == ["https://buycoffee.to/wodzik"]
+
+
+def test_a_removed_option_is_dropped_from_a_loaded_file(tmp_path):
+    path = tmp_path / "s.yaml"
+    path.write_text("typing:\n  space_gestures: true\n  swipe: false\n", encoding="utf-8")
+    settings = Settings(path)
+    assert "space_gestures" not in settings.data["typing"] and settings.get("typing.swipe") is False

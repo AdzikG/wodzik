@@ -19,7 +19,14 @@ AppId={{7B0D3E7C-5A4E-4C1B-9E35-6F2B8D9A1C42}
 AppName=Wodzik
 AppVersion={#AppVersion}
 AppVerName=Wodzik {#AppVersion}
-AppPublisher=Pawel Gizinski
+AppPublisher=Paweł Giziński
+AppPublisherURL=https://wodzik.app
+AppCopyright=(c) 2026 Paweł Giziński
+; file version of the setup exe: product name and version on every file that gets code signed
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName=Wodzik
+VersionInfoProductVersion={#AppVersion}
+VersionInfoDescription=Wodzik - instalator
 DefaultDirName={autopf}\Wodzik
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

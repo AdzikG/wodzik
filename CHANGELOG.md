@@ -4,6 +4,16 @@ Wodzik nie aktualizuje się sam: nowa wersja to nowy instalator. Najnowsze na g�
 
 ## Niewydane
 
+## 0.13.0 (2026-12-07)
+
+- Instalator pokazuje we właściwościach pliku wersję i prawa autorskie. Opis wydania prowadzi do zasad podpisywania (https://wodzik.app/podpis.html). Autor zapisany z polskimi znakami: Paweł Giziński.
+- Przy literach za `. >` jest teraz `? /`: pytajnik jest znakiem głównym, ukośnik pod Shiftem. Dłuższe przytrzymanie `?` daje do wyboru `/ ! | \`.
+- T9: pole 1 wygląda jak pola liter (`.,?!` tej samej wielkości, 1 w rogu). Klik daje kropkę, a kolejne szybkie kliki zmieniają ją na przecinek, pytajnik i wykrzyknik, jak litery w telefonie; spacja po słowie zostaje na swoim miejscu. Przytrzymanie ma domyślnie 1, potem `. , ? ! :`.
+- T9: 0 jest na spacji, pod 8, jak w telefonie (małe 0 w rogu). Prawy klik, przytrzymanie albo Alt wpisuje 0, zwykły klik spację.
+- Usunięte gesty na spacji (przeciągnięcie w lewo kasowało, w prawo wysyłało Enter), także ich przełącznik w Ustawienia → Pisanie: przy dłuższym trzymaniu spacji częściej przeszkadzały, niż pomagały. Spacja jest zawsze spacją; całe słowa kasuje przytrzymany Backspace po włączeniu Ustawienia → Pisanie → Backspace kasuje słowa.
+- T9 ma większy najmniejszy rozmiar okna (540 × 220 z panelem skrótów), bo przy mniejszym klawisze i napisy były za bardzo ściśnięte. Po powrocie do QWERTY okno wraca do swojego rozmiaru.
+- Poprawione: przy włączonym Caps Lock swipe wpisywał słowo z wielkiej litery (Wyraz) zamiast całego wielkimi (WYRAZ).
+
 ## 0.12.1 (2026-12-06)
 
 - Nowa instalacja dostaje motyw w kolorach ikony i strony: Mist przy jasnym trybie Windows, Midnight przy ciemnym (wcześniej zawsze Graphite). Istniejące ustawienia się nie zmieniają.

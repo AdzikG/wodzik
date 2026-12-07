@@ -192,8 +192,11 @@ class KeyboardLogic:
         now = self.clock()
         last_key, index, at = self._tap
         if last_key == key and now - at <= self.multitap_s and not self._held(include_shift=False):
-            index = (index + 1) % len(letters)
-            self.composer.retype_last(letters[index].upper() if self._tap_upper else letters[index])
+            before, index = letters[index], (index + 1) % len(letters)
+            if not before.isalnum():   # T9's .,?!: the space put after a mark stays after the next one
+                self.composer.retype_mark(before, letters[index])
+            else:
+                self.composer.retype_last(letters[index].upper() if self._tap_upper else letters[index])
         else:
             index = 0
             self._tap_upper = self._capital()
@@ -225,8 +228,8 @@ class KeyboardLogic:
             self.mods["shift"] = OFF
 
     def swipe_cased(self, words: list[str]) -> list[str]:
-        """The readings of a swipe as Shift says."""
-        if self.mods["shift"] == LOCKED:
+        """The readings of a swipe as Shift and Caps Lock say."""
+        if self.mods["shift"] == LOCKED or self.caps:
             words = [w.upper() for w in words]
         elif self.uppercase:
             words = [w[:1].upper() + w[1:] for w in words]

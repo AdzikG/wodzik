@@ -77,3 +77,21 @@ def test_the_size_in_the_settings_follows_a_resize_by_hand(tmp_path):
     window.geometry_changed.emit()
     assert slider.value() == 80 and slider.parent().findChild(QLineEdit).text() == "80%"
     assert window.width() == round(BASE_SIZE[0] * 0.8)   # following the window does not resize it again
+
+
+def test_t9_has_a_larger_minimum_and_the_way_back_keeps_the_size_chosen(tmp_path):
+    from wodzik.ui import layouts
+    from wodzik.ui.window import MIN_SIZE_T9
+    settings = Settings(tmp_path / "settings.yaml")
+    window = KeyboardWindow(settings)
+    window.resize(*MIN_SIZE)                                   # QWERTY as small as it goes
+    t9 = layouts.T9_UNITS / layouts.ROW_UNITS
+    window.set_shape(t9, True)
+    assert window.size().toTuple() == MIN_SIZE_T9
+    window.store_geometry()                                    # T9 held it bigger: the QWERTY size is what is kept
+    assert (settings.get("window.w"), settings.get("window.h")) == MIN_SIZE
+    window.set_shape(1.0, True)
+    assert window.size().toTuple() == MIN_SIZE
+    window.set_shape(t9, False)                                # without the panel: keys as big, the window narrower
+    assert MIN_SIZE[0] <= window.width() < MIN_SIZE_T9[0] and window.height() == MIN_SIZE_T9[1]
+    window.deleteLater()

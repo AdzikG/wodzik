@@ -18,6 +18,9 @@ from .theme import Theme, build_theme, text_font
 APP_ICON = Path(__file__).resolve().parent / "app-icon.svg"
 MARGIN = 7           # resize border around the content
 MIN_SIZE = (460, 190)
+# T9 with the shortcut panel no smaller than this: below it the narrow keys of its bottom row (&123, Ctrl,
+# the language on the space bar) and the panel got too cramped to read
+MIN_SIZE_T9 = (540, 220)
 # How far an edge may stretch the keyboard from the shape of BASE_SIZE (width to height of the full layout,
 # without extra key rows): flat wide keys keep small labels, tall narrow ones squeeze them. A corner
 # scales both sides and keeps the shape.
@@ -71,7 +74,8 @@ def themed_logo(theme: Theme) -> str:
     return svg
 
 
-def resize_rect(rect: QRect, edges: frozenset, delta: QPoint, factor: float, extra: int) -> QRect:
+def resize_rect(rect: QRect, edges: frozenset, delta: QPoint, factor: float, extra: int,
+                least: tuple[int, int] = MIN_SIZE) -> QRect:
     """The window after its `edges` ("l", "r", "t", "b") were dragged by `delta` from `rect`. A corner scales
     the keyboard in both directions, by the side moved more, so the keys keep their shape; a side alone
     stretches it within ASPECT_RANGE of the default shape. `factor`: the window's width relative to the
@@ -81,7 +85,7 @@ def resize_rect(rect: QRect, edges: frozenset, delta: QPoint, factor: float, ext
     core = max(1, height - extra)
     dx = delta.x() if "r" in edges else -delta.x() if "l" in edges else 0
     dy = delta.y() if "b" in edges else -delta.y() if "t" in edges else 0
-    least_w, least_core = MIN_SIZE[0], max(1, MIN_SIZE[1] - extra)
+    least_w, least_core = least[0], max(1, least[1] - extra)
     if edges & {"l", "r"} and edges & {"t", "b"}:
         by_width, by_height = (width + dx) / width, (core + dy) / core
         scale = by_width if abs(by_width - 1) >= abs(by_height - 1) else by_height
@@ -443,6 +447,9 @@ class KeyboardWindow(QWidget):
         self._panel = True       # the shortcut panel is shown
         self._columns = PANEL_BASE_COLUMNS   # its width in buttons (appearance.panel_columns)
         self._keys_ratio = 1.0   # width of the key area relative to the full layout (T9 is narrower)
+        # (full-layout width, height) the user chose, while T9's minimum holds the window bigger than that:
+        # back on QWERTY the window returns to it instead of keeping T9's size
+        self._chosen: tuple[float, int] | None = None
         self._key_rows = BASE_KEY_ROWS   # rows of the key grid the window is sized for
         self._grown = 0                  # pixels added for the rows beyond BASE_KEY_ROWS
         self._root = QVBoxLayout(self)
@@ -630,24 +637,42 @@ class KeyboardWindow(QWidget):
         columns = self._columns if columns is None else columns
         if abs(ratio - self._keys_ratio) < 1e-6 and panel == self._panel and columns == self._columns:
             return
-        full = self.width() / self._width_factor(self._keys_ratio)
+        full, height = self._chosen or (self.width() / self._width_factor(self._keys_ratio), self.height())
         self._keys_ratio, self._panel, self._columns = ratio, panel, columns
         self._body.setStretch(0, round(KEYS_SHARE * PANEL_BASE_COLUMNS * ratio))
         self._body.setStretch(2, (100 - KEYS_SHARE) * columns)
         self.shortcuts.setVisible(panel)
         self._body.itemAt(1).changeSize(self._panel_gap() if panel else 0, 0)   # the gap goes with the panel
         self._body.invalidate()
-        width = max(MIN_SIZE[0], round(full * self._width_factor(ratio)))
+        width, new_h = self._fit(full, height)
         x = self.x() if keep_left else self.x() + (self.width() - width) // 2
         screen = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(screen.left(), min(x, screen.right() + 1 - width))
-        self.setGeometry(x, self.y(), width, self.height())
+        y = max(screen.top(), self.y() + self.height() - new_h)   # the bottom edge stays where it was
+        self.setGeometry(x, y, width, new_h)
+
+    def _min_size(self) -> tuple[int, int]:
+        """The smallest window for the current mode: T9 keeps its keys as big as in a T9 window of
+        MIN_SIZE_T9 with the panel of the base width, also without the panel or with a wider one."""
+        if self._keys_ratio >= 1:
+            return MIN_SIZE
+        full = MIN_SIZE_T9[0] / self._width_factor(self._keys_ratio, panel=True, columns=PANEL_BASE_COLUMNS)
+        return max(MIN_SIZE[0], round(full * self._width_factor(self._keys_ratio))), MIN_SIZE_T9[1]
+
+    def _fit(self, full: float, height: int) -> tuple[int, int]:
+        """Window size for a full-layout width and a height in the current mode, no smaller than its
+        minimum; when the minimum grew it, the size asked for is kept in _chosen for the way back."""
+        least_w, least_h = self._min_size()
+        self.setMinimumSize(least_w, least_h)
+        natural = round(full * self._width_factor(self._keys_ratio))
+        self._chosen = (full, height) if natural < least_w or height < least_h else None
+        return max(least_w, natural), max(least_h, height)
 
     def apply_stored_size(self) -> None:
         """Take the size from the settings (after an import), in the shape of the current mode."""
         w, h = self.settings.get("window.w"), self.settings.get("window.h")
-        self.resize(max(MIN_SIZE[0], round(int(w) * self._width_factor(self._keys_ratio))),
-                    max(MIN_SIZE[1], int(h)) + self._extra_height())
+        width, height = self._fit(int(w), int(h) + self._extra_height())
+        self.resize(width, height)
 
     def scale_percent(self) -> int:
         """The keyboard's size against the default (BASE_SIZE), by the width of the full layout."""
@@ -684,7 +709,7 @@ class KeyboardWindow(QWidget):
         self._key_rows = rows
         screen = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
         y = max(screen.top(), self.y() - delta)
-        self.setGeometry(self.x(), y, self.width(), max(MIN_SIZE[1], self.height() + delta))
+        self.setGeometry(self.x(), y, self.width(), max(self._min_size()[1], self.height() + delta))
 
     def _extra_height(self) -> int:
         """Pixels the window is taller than its stored size because of extra key rows."""
@@ -704,7 +729,10 @@ class KeyboardWindow(QWidget):
         # and the height and top edge those without the code mode's symbol row
         full = round(self.width() / self._width_factor(self._keys_ratio))
         extra = self._extra_height()
-        for key, value in (("x", self.x()), ("y", self.y() + extra), ("w", full), ("h", self.height() - extra)):
+        height = self.height() - extra
+        if self._chosen:   # held bigger by T9's minimum: the size chosen is the one kept
+            full, height = round(self._chosen[0]), self._chosen[1] - extra
+        for key, value in (("x", self.x()), ("y", self.y() + extra), ("w", full), ("h", height)):
             self.settings.set(f"window.{key}", value)
 
     def _edges_at(self, pos: QPoint) -> frozenset:
@@ -734,8 +762,9 @@ class KeyboardWindow(QWidget):
             self.setCursor(_EDGE_CURSORS.get(edges, Qt.CursorShape.ArrowCursor))
             return
         start, rect = self._resize_origin
+        self._chosen = None   # the user sizes the window now
         self.setGeometry(resize_rect(rect, self._resize_edges, event.globalPosition().toPoint() - start,
-                                     self._width_factor(self._keys_ratio), self._extra_height()))
+                                     self._width_factor(self._keys_ratio), self._extra_height(), self._min_size()))
 
     def mouseReleaseEvent(self, event) -> None:
         if self._resize_edges is not None:

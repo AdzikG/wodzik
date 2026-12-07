@@ -712,8 +712,22 @@ class BITMAPINFOHEADER(ctypes.Structure):
 
 
 def set_app_id(app_id: str) -> None:
-    """Own taskbar identity: without it the windows are grouped under pythonw.exe with Python's icon."""
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(app_id))
+    """Own taskbar identity: without it the windows are grouped under pythonw.exe with Python's icon.
+    An MSIX package already has one, tied to its Start entry, so it keeps that."""
+    if package_family() is None:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(app_id))
+
+
+def package_family() -> str | None:
+    """The MSIX package family name when this copy runs from a package (Microsoft Store), else None."""
+    length = ctypes.c_uint32(0)
+    kernel32 = ctypes.windll.kernel32
+    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(length), None) != 122:   # ERROR_INSUFFICIENT_BUFFER
+        return None   # 15700 APPMODEL_ERROR_NO_PACKAGE: an ordinary install, the ZIP or the source
+    name = ctypes.create_unicode_buffer(length.value)
+    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(length), name) != 0:
+        return None
+    return name.value
 
 
 def use_custom_thumbnail(hwnd: int) -> None:

@@ -1,4 +1,5 @@
-"""Build the Windows program: dist/Wodzik-<version>-setup.exe (installer) and dist/Wodzik-<version>.zip.
+"""Build the Windows program: dist/Wodzik-<version>-setup.exe (installer), dist/Wodzik-<version>.zip and
+dist/Wodzik-<version>.msix (Microsoft Store; `--msix` packs only that, from an existing dist/Wodzik).
 
 PyInstaller in folder mode (not one file): it starts faster, and the Qt libraries stay separate
 DLLs that can be replaced, as the LGPL asks. The folder gets LICENSE, licenses/ and a short
@@ -81,27 +82,32 @@ Licencje: LICENSE i folder licenses.
 """
 
 
-def write_icon(path: Path) -> None:
-    """A multi-size .ico from ui/app-icon.svg; each size is a PNG, which Windows Vista and later read."""
-    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+def icon_png(width: int, height: int | None = None, scale: float = 1.0) -> bytes:
+    """ui/app-icon.svg as a PNG, centred on a transparent width x height canvas at `scale` of its short side."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
     from PySide6.QtGui import QGuiApplication, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
 
     app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841  (Qt needs it for painting)
+    height = height or width
     renderer = QSvgRenderer(str(ROOT / "wodzik" / "ui" / "app-icon.svg"))
-    images = []
-    for side in ICON_SIZES:
-        image = QImage(side, side, QImage.Format.Format_ARGB32)
-        image.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        renderer.render(painter)
-        painter.end()
-        data = QByteArray()
-        buffer = QBuffer(data)
-        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-        image.save(buffer, "PNG")
-        images.append((side, bytes(data)))
+    image = QImage(width, height, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    side = min(width, height) * scale
+    renderer.render(painter, QRectF((width - side) / 2, (height - side) / 2, side, side))
+    painter.end()
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    return bytes(data)
+
+
+def write_icon(path: Path) -> None:
+    """A multi-size .ico from ui/app-icon.svg; each size is a PNG, which Windows Vista and later read."""
+    images = [(side, icon_png(side)) for side in ICON_SIZES]
     header = struct.pack("<HHH", 0, 1, len(images))
     offset = len(header) + 16 * len(images)
     entries, blobs = b"", b""
@@ -112,7 +118,7 @@ def write_icon(path: Path) -> None:
     path.write_bytes(header + entries + blobs)
 
 
-PUBLISHER = "Pawel Gizinski"   # the same as AppPublisher in installer/wodzik.iss
+PUBLISHER = "Paweł Giziński"   # the same as AppPublisher in installer/wodzik.iss
 
 
 def version_info(version: str) -> str:
@@ -190,11 +196,75 @@ def main() -> None:
     compiler = find_iscc()
     if compiler is None:
         print("Inno Setup not found, no installer: winget install JRSoftware.InnoSetup --scope user")
-        return
-    subprocess.run([str(compiler), "/Q", f"/DAppVersion={wodzik.__version__}", f"/DSourceDir={folder}",
-                    f"/DOutputDir={DIST}", f"/DIconFile={icon}", str(ROOT / "installer" / "wodzik.iss")], check=True)
-    setup = DIST / f"{NAME}-{wodzik.__version__}-setup.exe"
-    print(f"{setup} ({setup.stat().st_size / 1e6:.0f} MB)")
+    else:
+        subprocess.run([str(compiler), "/Q", f"/DAppVersion={wodzik.__version__}", f"/DSourceDir={folder}",
+                        f"/DOutputDir={DIST}", f"/DIconFile={icon}", str(ROOT / "installer" / "wodzik.iss")],
+                       check=True)
+        setup = DIST / f"{NAME}-{wodzik.__version__}-setup.exe"
+        print(f"{setup} ({setup.stat().st_size / 1e6:.0f} MB)")
+    build_msix(folder)
+
+
+# The package identity the Store assigned (Partner Center → Wodzik → Product management → Product identity).
+# Until the name is reserved these are placeholders: such a package installs for testing, the Store refuses it.
+MSIX_IDENTITY = {"NAME": "PawelGizinski.Wodzik", "PUBLISHER": "CN=Pawel Gizinski",
+                 "PUBLISHER_DISPLAY": PUBLISHER}
+# Square44x44Logo: the taskbar and Start list; targetsize-*_altform-unplated is drawn without a coloured plate
+MSIX_ASSETS = ([(f"StoreLogo.scale-{s}.png", 50 * s // 100, 50 * s // 100, 0.9) for s in (100, 150, 200, 400)]
+               + [(f"Square150x150Logo.scale-{s}.png", 150 * s // 100, 150 * s // 100, 0.6)
+                  for s in (100, 150, 200, 400)]
+               + [(f"Square44x44Logo.scale-{s}.png", 44 * s // 100, 44 * s // 100, 1.0) for s in (100, 150, 200, 400)]
+               + [(f"Square44x44Logo.targetsize-{t}{alt}.png", t, t, 1.0)
+                  for t in (16, 20, 24, 32, 48, 256) for alt in ("", "_altform-unplated")])
+
+
+def find_sdk_tool(name: str) -> Path | None:
+    """makeappx.exe / makepri.exe: on PATH, in an installed Windows SDK (GitHub's runners have one), or from
+    the Microsoft.Windows.SDK.BuildTools NuGet package unpacked into build/sdk-buildtools."""
+    if found := shutil.which(name):
+        return Path(found)
+    kits = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits" / "10" / "bin"
+    candidates = sorted(kits.glob(f"10.*/x64/{name}")) + sorted((BUILD / "sdk-buildtools").glob(f"**/x64/{name}"))
+    return candidates[-1] if candidates else None
+
+
+def msix_version(version: str) -> str:
+    """Four numbers, the last 0: the Store reserves the fourth."""
+    numbers = [int(part) for part in version.split(".")[:3] if part.isdigit()]
+    return ".".join(str(n) for n in (numbers + [0, 0, 0])[:3]) + ".0"
+
+
+def build_msix(folder: Path) -> Path | None:
+    """dist/Wodzik-<version>.msix for the Microsoft Store from the built folder; unsigned (the Store signs it)."""
+    import string
+
+    makeappx, makepri = find_sdk_tool("makeappx.exe"), find_sdk_tool("makepri.exe")
+    if makeappx is None or makepri is None:
+        print("makeappx/makepri not found, no MSIX: install the Windows SDK, or unpack the NuGet package "
+              "Microsoft.Windows.SDK.BuildTools into build/sdk-buildtools")
+        return None
+    layout = BUILD / "msix"
+    shutil.rmtree(layout, ignore_errors=True)
+    shutil.copytree(folder, layout)
+    (layout / "INSTRUKCJA.txt").unlink(missing_ok=True)   # about the installer and the ZIP; the Store does both
+    assets = layout / "Assets"
+    assets.mkdir()
+    for file_name, width, height, scale in MSIX_ASSETS:
+        (assets / file_name).write_bytes(icon_png(width, height, scale))
+    template = string.Template((ROOT / "installer" / "msix" / "AppxManifest.xml").read_text(encoding="utf-8"))
+    manifest = template.substitute(MSIX_IDENTITY, VERSION=msix_version(wodzik.__version__))
+    (layout / "AppxManifest.xml").write_text(manifest, encoding="utf-8")
+    config = BUILD / "priconfig.xml"
+    subprocess.run([str(makepri), "createconfig", "/cf", str(config), "/dq", "pl-PL", "/pv", "10.0.0", "/o"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(makepri), "new", "/pr", str(layout), "/cf", str(config), "/mn",
+                    str(layout / "AppxManifest.xml"), "/of", str(layout / "resources.pri"), "/o"],
+                   check=True, stdout=subprocess.DEVNULL)
+    package = DIST / f"{NAME}-{wodzik.__version__}.msix"
+    subprocess.run([str(makeappx), "pack", "/d", str(layout), "/p", str(package), "/o"],
+                   check=True, stdout=subprocess.DEVNULL)
+    print(f"{package} ({package.stat().st_size / 1e6:.0f} MB)")
+    return package
 
 
 LOCKED = ROOT / "requirements-build.txt"
@@ -289,4 +359,7 @@ def find_iscc() -> Path | None:
 
 
 if __name__ == "__main__":
-    main()
+    if "--msix" in sys.argv[1:]:   # only the package, from the folder an earlier build left in dist/
+        build_msix(DIST / NAME)
+    else:
+        main()

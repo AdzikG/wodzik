@@ -666,6 +666,20 @@ class Composer:
         elif self.text:
             self._replace(self.text[-1], ch)
 
+    def retype_mark(self, old: str, new: str) -> None:
+        """Change the punctuation mark just typed into another one (T9's key 1: . , ? !). A mark after a
+        word with its automatic space came before that space ("dom. "): the space stays after the new one."""
+        if self.secret:
+            self.out.backspace(1)
+            self.out.text(new)
+            return
+        tail = old + " " if self.text.endswith(old + " ") else old
+        if not self.text.endswith(tail):
+            return
+        self._replace(tail, new + tail[len(old):])
+        # "dom." starts a sentence, "dom," does not
+        self.cap_pending = new in SENTENCE_END and self._sentence_ends(self.text.rstrip(" "))
+
     def drop_suggestion(self, word: str) -> None:
         """The user blocked a word: take it out of the readings of the last swipe as well."""
         if self._swiped:
