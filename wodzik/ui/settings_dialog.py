@@ -1239,9 +1239,7 @@ class SettingsDialog(QDialog):
 
         def toggle_start(on: bool) -> None:
             ok = autostart.set_enabled(on)
-            refused = ("Włącz Wodzika w Ustawieniach Windows → Aplikacje → Autostart" if autostart.packaged()
-                       else "Windows nie pozwolił zmienić autostartu")
-            start_status.setText("Klawiatura startuje po zalogowaniu" if ok else refused)
+            start_status.setText("Klawiatura startuje po zalogowaniu" if ok else "Windows nie pozwolił zmienić autostartu")
             start_status.setProperty("error", not ok)
             start_status.style().polish(start_status)
             if not ok:
@@ -1354,6 +1352,19 @@ class SettingsDialog(QDialog):
                            "przytrzymanie kasuje całe słowa po kolei. Wyłączone: przytrzymanie powtarza kasowanie "
                            "znaków, a kliknięcie zaraz po swipe cofa całe słowo.",
                            self._switch("typing.word_backspace"))),
+            "Ster",
+            self._card(
+                self._item("Klawisz Ster", "Gałka za spacją (w T9 w miejscu Alt, Alt idzie w miejsce Win). Przytrzymaj ją i odsuń mysz: "
+                           "w polu tekstowym przesuwa kursor (w bok po znakach, dalej po słowach, na końcu na początek "
+                           "albo koniec wiersza; w górę i w dół po wierszach i stronach), w arkuszu po komórkach, "
+                           "a gdzie indziej przewija okno, w które ostatnio kliknięto. Z Shiftem zaznacza. "
+                           "Z autoklikiem wystarczy zatrzymać na niej kursor. Wyłączony: spacja wraca do pełnej "
+                           "szerokości.",
+                           self._switch("typing.ster")),
+                self._when(self._item("Czułość Steru", "Więcej: strefy (znaki, słowa, skok) bliżej środka, "
+                                      "wystarczy mniejszy ruch myszą.",
+                                      self._slider("typing.ster_sensitivity", 0.5, 2.0)),
+                           lambda get: get("typing.ster"), "typing.ster")),
             "Zaznaczenie i schowek",
             self._card(
                 self._item("Akcje zaznaczenia", "Po zaznaczeniu tekstu w innym programie (przeciągnięciem albo "
@@ -1479,6 +1490,9 @@ class SettingsDialog(QDialog):
                                   "podpowiedzi.", self._no_space_field()),
                        lambda get: get("prediction.auto_space"), "prediction.auto_space"),
             self._item("Wielka litera na początku zdania", "", self._switch("prediction.auto_capitalize")),
+            self._item("Dwie spacje to kropka", "Druga spacja zaraz po słowie zamienia się w kropkę ze spacją, "
+                       "jak w telefonie. Nie w trybie programowania, terminalu ani polu hasła",
+                       self._switch("prediction.double_space_period")),
             self._item("Następne słowo", "Po spacji pasek podpowiada, co zwykle pada dalej",
                        self._switch("prediction.next_word")),
             self._item("Emoji do wpisanego słowa", "serce, kot, brawo: pasek pokazuje pasujące emoji, a kliknięcie "

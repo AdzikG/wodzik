@@ -206,7 +206,40 @@ def main() -> int:
         ctl._on_selection(Selection(readable=True, text="Ala ma kota", editable=True))
         click(bar, "sel:wrap_quote")
         expect("wrap button puts the selection in quotes", "„Ala ma kota”")
+        # Aa on a selection changes its case and selects it again: each next click retypes it
+        ctl.logic.combo(["ctrl", "a"])
+        settle()
+        ctl._selection_asked = time.monotonic()
+        ctl._on_selection(Selection(readable=True, text="„Ala ma kota”", editable=True))
+        click(bar, "sel:recase")
+        expect("Aa on a selection: capitals", "„ALA MA KOTA”")
+        click(bar, "sel:recase")
+        expect("second Aa: the selection was kept, lowercase", "„ala ma kota”")
+        click(bar, "sel:recase")
+        expect("third Aa: back to the sentence form", "„Ala ma kota”")
+        click(keys, "shift")
+        check("Shift on a selection is plain Shift", ctl.logic.mods["shift"])
+        settle(600)   # past the double click, which would lock Caps
+        click(keys, "shift")
         ctl.settings.set("selection.place", "bubble")
+
+        # Ster held and the mouse moved left: the caret goes back a few characters
+        ctl.output.combo(["end"])
+        settle()
+        check("Ster: the editor is a text field", ctl._ster_mode() == "text")
+        knob = keys.key_rect("ster").center()
+        QTest.mousePress(keys, Qt.MouseButton.LeftButton, pos=knob.toPoint())
+        QTest.mouseMove(keys, (knob - QPointF(0.6 * keys._unit, 0)).toPoint())
+        settle(500)
+        QTest.mouseRelease(keys, Qt.MouseButton.LeftButton, pos=(knob - QPointF(0.6 * keys._unit, 0)).toPoint())
+        ctl.output.text("|")
+        settle(300)
+        got = sink.read_bytes().decode("utf-16-le", "surrogatepass")
+        check("Ster moves the caret back by characters", "|" in got[:-2] and got.replace("|", "") == "„Ala ma kota”",
+              repr(got))
+        ctl.logic.combo(["ctrl", "a"])
+        ctl.output.text("„Ala ma kota”")
+        expect("text restored after Ster", "„Ala ma kota”")
 
         def swipe(word: str) -> None:
             stops = [keys.key_rect(f"c:{ch}").center() for ch in word]

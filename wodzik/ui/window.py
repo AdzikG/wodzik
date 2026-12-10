@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
 from .. import winapi
 from ..engine.textutil import trailing_word
 from ..settings import APP_NAME, BASE_SIZE, Settings
-from .keygrid import KeyGrid, icon_pixmap, paint_tray
+from .keygrid import STER_KEYS_SHOWN, KeyGrid, icon_pixmap, paint_tray
 from .theme import Theme, build_theme, text_font
 
 APP_ICON = Path(__file__).resolve().parent / "app-icon.svg"
@@ -235,6 +235,8 @@ class DragHandle(QWidget):
     def paintEvent(self, event) -> None:
         theme = self._window.theme
         p = QPainter(self)
+        if self._window._see_through:   # Ster steers: the whole keyboard fades
+            p.setOpacity(STER_KEYS_SHOWN)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         side = max(12, round(self.height() * 0.85))   # the design: a 22 px logo in the strip
         p.drawPixmap(4, (self.height() - side) // 2, self._icon(side))
@@ -426,6 +428,8 @@ class KeyboardWindow(QWidget):
         self.tools = KeyGrid(self.theme, self)
         self.suggestions = KeyGrid(self.theme, self)
         self.keys = KeyGrid(self.theme, self)
+        self._see_through = False   # Ster steers: no ground under the keys, the program behind shows
+        self.keys.see_through.connect(self._set_see_through)
         self.shortcuts = KeyGrid(self.theme, self)
         self.tools.text_ratio = 0.48
         self.tools.flat_tools = True
@@ -543,6 +547,15 @@ class KeyboardWindow(QWidget):
     def _own_corners(self) -> bool:
         return self.theme.tactile and not getattr(self, "_blurred", False)
 
+    def _set_see_through(self, on: bool) -> None:
+        """While Ster steers the whole keyboard fades: no ground, every part drawn faint, so its rings
+        and arrows stand out and the program behind shows."""
+        self._see_through = on
+        for grid in self.findChildren(KeyGrid):
+            grid.faded = on
+            grid.update()
+        self.update()
+
     def paintEvent(self, event) -> None:
         # With blur the tint comes from the compositor; alpha 1 keeps the area clickable.
         alpha = 1 if getattr(self, "_blurred", False) else round(self._background_alpha() * 255)
@@ -556,6 +569,9 @@ class KeyboardWindow(QWidget):
             p.drawRoundedRect(QRectF(self.rect()), WINDOW_RADIUS, WINDOW_RADIUS)
         else:
             p.fillRect(self.rect(), QColor(*self.theme.tint, alpha))
+        if self._see_through:   # alpha 1: the cursor steering by rest stays over this window
+            p.fillRect(self.rect(), QColor(*self.theme.tint, 1))
+            return
         if self._panel:   # a quiet plate under the shortcut panel sets it apart from the keyboard
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)

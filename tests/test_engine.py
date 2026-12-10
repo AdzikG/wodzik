@@ -1266,6 +1266,28 @@ def test_chosen_characters_take_the_automatic_space_away(kb):
     assert typed(kb, " /") == "test/dom) kot.) /"  # a space typed by hand stays
 
 
+def test_two_spaces_after_a_word_make_a_period(kb):
+    kb.composer.options = TypingOptions(autocorrect=False, double_space_period=True)
+    assert typed(kb, "kot  ") == "kot. "
+    assert kb.composer.cap_pending                 # a new sentence
+    assert typed(kb, " ") == "kot. "               # the space after the dot is already there
+    assert typed(kb, " ") == "kot.  "              # not after a dot
+    kb.composer.reset()
+    kb.out.buffer = ""
+    kb.swipe(["dom"])
+    assert typed(kb, " ") == "dom "                # the first press meets the automatic space
+    assert typed(kb, " ") == "dom. "
+    kb.composer.reset()
+    kb.out.buffer = ""
+    typed(kb, "a ")
+    kb.composer.reset()                            # the caret moved: the next space is a first one
+    assert typed(kb, " ") == "a  "
+    kb.composer.options = TypingOptions(autocorrect=False)   # off
+    kb.composer.reset()
+    kb.out.buffer = ""
+    assert typed(kb, "kot  ") == "kot  "
+
+
 def test_a_swiped_word_after_pasted_text_gets_its_space(kb):
     typed(kb, "abc")
     kb.combo(["ctrl", "v"])            # the application pastes; the composer knows nothing of it yet

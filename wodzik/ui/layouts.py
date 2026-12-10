@@ -376,8 +376,9 @@ def _full_layout(rows: list[list[Key]], layer: str) -> list[list[Key]]:
 
 def key_rows(layer: str, polish: bool, t9: bool = False, language: str = "", code_symbols: str = "",
              style: str = "", space: str | None = None, word_backspace: bool = False,
-             numbers: bool = False, page: int = 0, digits: bool = True) -> list[list[Key]]:
+             numbers: bool = False, page: int = 0, digits: bool = True, ster: bool = False) -> list[list[Key]]:
     """See _key_rows. word_backspace: a click on Backspace deletes a character, a hold deletes words.
+    ster: the Ster key in the bottom row (see _with_ster).
     numbers: the full layout, with the number row above (not in T9 or the code mode, whose callers pass
     False); the top letters then lose their digits, so a hold on e or o gives ę and ó at once.
     digits: without the number row, a hold on the top letters offers their digits; False drops them
@@ -397,7 +398,32 @@ def key_rows(layer: str, polish: bool, t9: bool = False, language: str = "", cod
                 for row in rows]
     # the space bar's language in short, for when it does not fit (T9's narrow space with the gesture hints)
     rows = [[replace(k, short=SPACE_SHORT.get(k.label, "")) if k.id == "space" else k for k in row] for row in rows]
+    if ster:
+        rows[-1] = _with_ster(rows[-1], t9)
     return rows
+
+
+STER_TIP = "Ster: przytrzymaj i odchyl mysz, żeby przesuwać kursor w tekście albo przewijać stronę"
+
+
+def ster_key(width: float = 1.0) -> Key:
+    return _special("ster", "", "ster", "ster", width, tip=STER_TIP)
+
+
+def _with_ster(bottom: list[Key], t9: bool) -> list[Key]:
+    """The bottom row with Ster: in QWERTY right of the space bar, which gives up one unit; in T9, whose
+    space bar is exactly under the middle fields, right of it in Alt's place, Alt in the place of Win
+    (as wide)."""
+    if t9:
+        alt = next(k for k in bottom if k.id == "mod:alt")
+        return [alt if k.id == "mod:win" else ster_key(k.width) if k.id == "mod:alt" else k for k in bottom]
+    row = []
+    for k in bottom:
+        if k.id == "space":
+            row += [replace(k, width=k.width - 1.0), ster_key()]
+        else:
+            row.append(k)
+    return row
 
 
 def _key_rows(layer: str, polish: bool, t9: bool = False, language: str = "", code_symbols: str = "",
@@ -691,6 +717,7 @@ SELECTION_ACTIONS = {
     "delete": ("Usuń", "Usuwa zaznaczenie (Delete)"),
     "wrap_paren": ("( )", "Bierze zaznaczenie w nawias"),
     "wrap_quote": ("„ ”", "Bierze zaznaczenie w cudzysłów"),
+    "recase": ("Aa", "Zmienia wielkość liter po kolei: ala → Ala → ALA → ala; zaznaczenie zostaje"),
     "learn": ("+ {}", "Dodaje słowo do słownika osobistego"),
     "learn_all": ("+ {}", "Dodaje do słownika osobistego słowa z zaznaczenia, których nie zna: {}"),
     "block": ("Zablokuj „{}”", "Słowo przestaje być podpowiadane (przywrócisz je w ustawieniach)"),

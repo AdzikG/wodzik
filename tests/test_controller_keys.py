@@ -103,6 +103,24 @@ def test_the_private_mode_is_one_switch_that_works_as_a_password_field(tmp_path,
     assert not settings.get("privacy.private") and not s.composer.secret
 
 
+def test_no_swipe_trail_in_a_password_field_or_in_the_private_mode(tmp_path):
+    from wodzik.settings import Settings
+    settings = Settings(tmp_path / "s.yaml")
+    settings.set("typing.swipe", True)
+    grid = lambda: SimpleNamespace()
+    keys = grid()
+    s = SimpleNamespace(settings=settings, composer=SimpleNamespace(secret=False), code_language=None, _terminal=False,
+                        window=SimpleNamespace(keys=keys, suggestions=grid(), shortcuts=grid(), tools=grid(),
+                                               handle=grid()),
+                        bubble=SimpleNamespace(grid=grid()), menu=SimpleNamespace(grid=grid()),
+                        _autoclick_paused=False, logic=SimpleNamespace(), gestures=SimpleNamespace())
+    Controller._apply_options(s)
+    assert keys.swipe_enabled
+    s.composer.secret = True   # the drag would draw a trail and type nothing: it is a plain click instead
+    Controller._apply_options(s)
+    assert not keys.swipe_enabled and not keys.dwell_swipe
+
+
 def test_no_dictation_into_a_password_field_or_in_the_private_mode():
     private = {"on": False}
     s = SimpleNamespace(_password_field=False,

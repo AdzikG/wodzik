@@ -28,7 +28,8 @@ from .engine.code import lexicon as code_lexicon
 from .engine.composer import (MAX_CONTEXT, SWIPE_ALTERNATIVES, SWIPE_SURE_ALTERNATIVES, Composer, TypingOptions,
                               caret_matches)
 from .engine.gestures import GestureLog
-from .engine.keyboard import MULTITAP_S, KeyboardLogic
+from .engine.keyboard import MULTITAP_S, OFF, ONCE, KeyboardLogic
+from .engine.ster import SCROLL, TEXT, Steer
 from .engine.personal import MIN_USES, PersonalDictionary, build_lexicon
 from .engine.emoji import EmojiIndex
 from .engine.lexicon import Lexicon, prune_cache
@@ -36,9 +37,9 @@ from .engine.predictor import LANGUAGE_MODES, Predictor
 from .engine.swipe import SURE_MARGIN, Retry, SwipeDecoder, path_key
 from .engine.swipe_net import T9_NET_FILE, SwipeNet
 from .engine.t9 import T9_END_RADIUS, T9_KEYS, T9_SIGMA
-from .engine.textutil import fold
+from .engine.textutil import fold, graphemes
 from .focusguard import PasswordWatcher
-from .selection import WRAPS, BLIND_SELECTION_APPS, actions_for, missing_words, preview, wrapped
+from .selection import WRAPS, BLIND_SELECTION_APPS, actions_for, missing_words, next_case, preview, wrapped
 from .output import SendInputOutput
 from .settings import APP_DIR, APP_NAME, SUPPORT_URL, Settings, language_for, theme_for
 from .shortcut_edit import group_columns
@@ -79,6 +80,13 @@ MAX_PASTE = 10_000_000   # characters the paste button takes from the clipboard
 # word is usable at once); larger ones off it: 2000 words take 50 ms, 5000 words 100 ms.
 INDEX_AT_ONCE = 300
 SYMBOL_LAYERS = ("sym1", "sym2")   # left for the letters when the focus moves to another text field
+STER_TICK_MS = 30                  # Ster: the caret moves or the page scrolls this often while it steers
+SPREADSHEETS = frozenset(("excel.exe", "scalc.exe", "soffice.bin", "et.exe"))   # Ster moves by cells there
+STER_HINTS = {
+    TEXT: "w bok przesuwa kursor po znakach, dalej po słowach, na końcu skacze na początek albo koniec wiersza; "
+          "w górę i w dół po wierszach, dalej po stronach. Z Shiftem zaznacza.",
+    SCROLL: "przewija okno, w które ostatnio kliknięto: w górę, w dół i na boki, tym szybciej, im dalej.",
+}
 DIVE_MS, SURFACE_MS = 180, 120     # the diver mode: the keyboard fades out into its icon, and back in
 ICON_PREVIEW_MS = 2500             # the icon shown by the keyboard while its settings are looked at
 
@@ -262,6 +270,21 @@ class Controller(QObject):
         self.window.keys.swipe_moved.connect(self.on_swipe_moved)
         self.window.keys.drop_target = self._swipe_over_bar
         self.window.keys.chosen.connect(self.on_choice)
+        # Ster: the knob key steers the caret or scrolls (engine/ster.py); the timer runs only while it does
+        self.ster = Steer(float(settings.get("typing.ster_sensitivity")))
+        self.window.keys.ster_zones = self.ster.zones()
+        self._focus_editable = False   # the last look found a text field
+        self._spreadsheet = False      # the foreground program is a spreadsheet
+        self._outside_press: tuple[int, int] | None = None   # where the last click outside the keyboard went
+        self._ster_offset = (0.0, 0.0)
+        self._ster_point: tuple[int, int] | None = None
+        self._ster_clock = 0.0
+        self._ster_timer = QTimer(self)
+        self._ster_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._ster_timer.timeout.connect(self._ster_tick)
+        self.window.keys.ster_started.connect(self._on_ster_started)
+        self.window.keys.ster_moved.connect(self._on_ster_moved)
+        self.window.keys.ster_ended.connect(self._on_ster_ended)
         self.window.geometry_changed.connect(self.window.store_geometry)
         self.window.moving.connect(self._close_menu)   # moved or resized: the menu would hang apart
         self.window.hotkey_pressed.connect(self.toggle_visible)
@@ -518,7 +541,9 @@ class Controller(QObject):
 
     def _check_foreground(self) -> None:
         excluded = {str(name).lower() for name in self.settings.get("privacy.excluded_apps")}
-        self._excluded_app = bool(excluded) and winapi.process_name(self._foreground) in excluded
+        program = winapi.process_name(self._foreground)
+        self._excluded_app = bool(excluded) and program in excluded
+        self._spreadsheet = program in SPREADSHEETS
         self._terminal_app = winapi.is_terminal(self._foreground)
         self._elevated = winapi.above_our_level(self._foreground)
         self._elevated_notice = False   # said again only after typing into the next such window
@@ -685,6 +710,9 @@ class Controller(QObject):
                 self.refresh()
 
     def on_key(self, key, right: bool) -> None:
+        if key.kind == "ster":   # a right click on Ster: what it does here (a left one steers)
+            self._ster_hint()
+            return
         # a digit typed on the &123 layer: a space after it brings the letters back
         after_digit, self._digit_last = self._digit_last, False
         if not (key.kind == "tool" and key.value == layouts.MENU_KEY):
@@ -1402,6 +1430,10 @@ class Controller(QObject):
         self.refresh()
 
     def _run_selection_action(self, action: str) -> None:
+        if action == "recase":   # the selection stays, and its buttons with it: the next click goes on
+            if self._wrap_text and not self.composer.secret:
+                self._recase_selection()
+            return
         _, word, missing = self._selection
         text = self._wrap_text
         self._clear_selection()
@@ -1425,6 +1457,18 @@ class Controller(QObject):
         elif action == "unblock" and word:
             learner.unblock(word)
             learner.unblock(word.lower())
+
+    def _recase_selection(self) -> None:
+        """The selection retyped in its next case (selection.next_case) and selected again, so the next
+        Shift goes on; its actions stay in the bar. One line only, like the wrap actions (can_wrap)."""
+        old = self._wrap_text
+        new = next_case(old)
+        self.composer.reset()   # typed over the selection; the composer did not send this text
+        self.output.text(new)
+        self.output.select_back(len(graphemes(new)))
+        self._wrap_text = new
+        if self.bubble.isVisible():
+            self._bubble_timer.start(BUBBLE_S * 1000)   # the bubble stays while it is in use
 
     def _clear_selection(self) -> None:
         self._selection = ([], "", [])
@@ -1573,7 +1617,8 @@ class Controller(QObject):
                                 space=lang.name if lang is not None else None,
                                 word_backspace=bool(self.settings.get("typing.word_backspace")),
                                 numbers=self.number_row, page=self._page,
-                                digits=bool(self.settings.get("typing.hold_digits")))
+                                digits=bool(self.settings.get("typing.hold_digits")),
+                                ster=bool(self.settings.get("typing.ster")))
         heights = [layouts.NUMBER_ROW_HEIGHT] + [1.0] * (len(rows) - 1) if self.number_row else None
         # only the full layout has Caps Lock: there a double click on Shift turns it on, elsewhere it locks Shift
         self.logic.shift_caps = self.number_row
@@ -1591,6 +1636,77 @@ class Controller(QObject):
             self._open_menu()   # the mode, the language or a toggle changed: the menu shows it
         self._apply_toggles()
 
+    # --- Ster -----------------------------------------------------------------------
+    # The knob key: held (or rested on, with auto-click) and the mouse moved away from it, it moves the
+    # caret in a text field or a spreadsheet's cells, and scrolls anything else: the window clicked last
+    # gets wheel messages there, wherever the mouse is. The mode follows the focus; a click explains it.
+
+    def _ster_mode(self) -> str:
+        """Text where the caret can move: a field UI Automation calls editable, a spreadsheet's cells, or
+        any window showing a Win32 caret (some fields tell UI Automation nothing: Qt's, older programs)."""
+        if self._focus_editable or self.watcher.cells or self._spreadsheet:
+            return TEXT
+        return TEXT if winapi.has_caret(self._foreground or winapi.foreground_window()) else SCROLL
+
+    def _on_ster_started(self, by_rest: bool) -> None:
+        self._close_menu()
+        mode = self._ster_mode()
+        self.ster.start(mode)
+        self.window.keys.ster_scroll = mode == SCROLL
+        self.window.keys.ster_axis = ""
+        self._ster_offset = (0.0, 0.0)
+        self._ster_point = None
+        if mode == TEXT:
+            self.composer.reset()   # the caret moves: what was typed before it is no longer the context
+        else:
+            self._ster_point = winapi.scroll_point(self._outside_press, winapi.foreground_window())
+        self._ster_clock = time.monotonic()
+        self._ster_timer.start(STER_TICK_MS)
+        self.window.keys.set_ster_label(self.ster.label(0.0, 0.0))
+
+    def _on_ster_moved(self, dx: float, dy: float) -> None:
+        self._ster_offset = (dx, dy)
+        self.window.keys.ster_axis = self.ster.axis(dx, dy)
+        self.window.keys.set_ster_label(self.ster.label(dx, dy))
+
+    def _ster_tick(self) -> None:
+        now = time.monotonic()
+        dt, self._ster_clock = min(0.1, now - self._ster_clock), now
+        shift = self.logic.mods["shift"] != OFF and self.ster.mode == TEXT
+        for action in self.ster.step(*self._ster_offset, dt):
+            if action.wheel:
+                if self._ster_point is not None:
+                    winapi.post_wheel(self._ster_point, action.wheel, action.horizontal)
+            elif action.keys:
+                keys = ["shift", *action.keys] if shift else list(action.keys)
+                for _ in range(action.count):
+                    self.output.combo(keys)
+
+    def _on_ster_ended(self) -> None:
+        self._ster_timer.stop()
+        if not self.ster.moved:
+            if not self.window.keys.ster_showed:   # a click; after a longer hold the indicator said enough
+                self._ster_hint()
+            return
+        if self.ster.mode == TEXT:
+            self.composer.reset()
+            if self.logic.mods["shift"] == ONCE:   # one selection, as one letter takes a single Shift
+                self.logic.mods["shift"] = OFF
+            self.refresh()
+
+    def _ster_hint(self) -> None:
+        how = ("Zatrzymaj kursor na Sterze, potem odsuń go: " if self.settings.get("accessibility.autoclick")
+               else "Przytrzymaj Ster i odsuń mysz: ")
+        end = (" Koniec: zatrzymaj kursor w środku albo odjedź daleko."
+               if self.settings.get("accessibility.autoclick") else "")
+        where = "Tu pole tekstowe" if self._ster_mode() == TEXT else "Tu nie ma pola tekstowego"
+        if self.watcher.cells or self._spreadsheet:
+            where = "Tu arkusz: kursor idzie po komórkach"
+        self.window.keys.show_key_tip("ster", f"{where}. {how}{STER_HINTS[self._ster_mode()]}{end}")
+
+    def _ster_stop(self) -> None:
+        self.window.keys.stop_steering()
+
     # --- settings -------------------------------------------------------------------
 
     def _apply_options(self) -> None:
@@ -1604,10 +1720,13 @@ class Controller(QObject):
                 bool(get("prediction.autocorrect")) and not plain, bool(get("prediction.auto_space")),
                 bool(get("prediction.auto_capitalize")) and not plain, bool(get("prediction.next_word")),
                 bool(get("prediction.learn")) and not self._terminal,
-                no_space_before=str(get("prediction.no_space_before")))
+                no_space_before=str(get("prediction.no_space_before")),
+                double_space_period=bool(get("prediction.double_space_period")) and not plain)
         self.window.keys.hold_ms = int(get("typing.hold_ms"))
         self.logic.word_backspace = bool(get("typing.word_backspace"))
-        self.window.keys.swipe_enabled = bool(get("typing.swipe"))
+        # no swipe is decoded in a password field, an excluded program or the private mode: no trail either
+        swipe = bool(get("typing.swipe")) and not self.composer.secret
+        self.window.keys.swipe_enabled = swipe
         self.window.keys.show_trail = bool(get("typing.swipe_trail"))
         self.window.keys.preview_swipe = bool(get("typing.swipe_preview"))
         autoclick = bool(get("accessibility.autoclick"))
@@ -1617,8 +1736,7 @@ class Controller(QObject):
             grid.dwell_paused = self._autoclick_paused
             grid.dwell_repeat = bool(get("accessibility.dwell_repeat"))
             grid.dwell_back_words = get("accessibility.dwell_backspace") == "word"
-            grid.dwell_swipe = (grid is self.window.keys and autoclick and bool(get("accessibility.dwell_swipe"))
-                                and bool(get("typing.swipe")))
+            grid.dwell_swipe = grid is self.window.keys and autoclick and bool(get("accessibility.dwell_swipe")) and swipe
         self.window.handle.dwell_ms = int(get("accessibility.dwell_ms")) if autoclick else 0
         self.window.handle.dwell_paused = self._autoclick_paused
         # multi-tap steps through a key's letters on presses within a second; rests take longer
@@ -1669,9 +1787,13 @@ class Controller(QObject):
             self.refresh()
         elif key in ("typing.hold_ms", "typing.swipe", "typing.swipe_trail", "typing.swipe_preview"):
             self._apply_options()
-        elif key in ("typing.number_row", "typing.hold_digits"):
+        elif key in ("typing.number_row", "typing.hold_digits", "typing.ster"):
+            self._ster_stop()
             self._rebuild_static_rows()
             self.refresh()
+        elif key == "typing.ster_sensitivity":
+            self.ster.sensitivity = float(self.settings.get(key))
+            self.window.keys.ster_zones = self.ster.zones()
         elif key == "typing.word_backspace":
             self._apply_options()
             self._rebuild_static_rows()
@@ -1784,6 +1906,7 @@ class Controller(QObject):
         its own keys never do that."""
         outside, self._focus_from_outside = self._focus_from_outside, False
         moved, self._focus_moved = self._focus_moved, False
+        self._focus_editable = editable
         self._update_terminal()
         if (outside or moved) and changed:
             self._letters_by_hand = False   # another field: its own look decides
@@ -1851,6 +1974,7 @@ class Controller(QObject):
         clicked_outside = self._clicks.clicked() and not inside
         if clicked_outside:
             self._close_menu()
+            self._outside_press = self._clicks.press_at   # Ster scrolls there
         selected = self._clicks.selected and not inside   # a drag or a double click elsewhere: text may be selected
         foreground = winapi.foreground_window()
         switched = foreground != self._foreground

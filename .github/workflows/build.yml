@@ -71,13 +71,6 @@ jobs:
             dist/Wodzik-*.cdx.json
           if-no-files-found: error
 
-      # for the Microsoft Store (uploaded by hand in Partner Center, which signs it), not for the release
-      - uses: actions/upload-artifact@v6
-        with:
-          name: wodzik-msix
-          path: dist/Wodzik-*.msix
-          if-no-files-found: error
-
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')

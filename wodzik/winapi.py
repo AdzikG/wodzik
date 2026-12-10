@@ -318,6 +318,11 @@ class ClickWatcher:
         return new_press
 
     @property
+    def press_at(self) -> tuple[int, int]:
+        """Where the left button last went down, in screen pixels."""
+        return self._press_at
+
+    @property
     def busy(self) -> bool:
         """The left button is down, or a second click of a double click may still come: worth looking
         more often, or a quick double click falls between two looks and is taken for one click."""
@@ -601,6 +606,17 @@ def posted_text_target() -> int:
     return control
 
 
+def has_caret(window: int) -> bool:
+    """The thread of `window` shows a text caret (a Win32 caret, which editors and browsers keep in a field
+    with the focus, also for screen readers)."""
+    if not window:
+        return False
+    info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+    if not user32.GetGUIThreadInfo(user32.GetWindowThreadProcessId(window, None), ctypes.byref(info)):
+        return False
+    return bool(info.hwndCaret)
+
+
 def _post_key(control: int, key: str, repeat: int = 1) -> None:
     vk = VK[key]
     data = 1 | (user32.MapVirtualKeyW(vk, 0) << 16) | ((1 << 24) if vk in _EXTENDED else 0)
@@ -623,6 +639,46 @@ def post_text(control: int, text: str) -> None:
 def post_keys(control: int, key: str, repeat: int = 1) -> None:
     """Press a key without modifiers (one of POSTED_KEYS) in `control`, as messages."""
     _post_key(control, key, repeat)
+
+
+# --- Ster: scrolling a window the mouse is not over ------------------------------
+# A wheel message posted to the window under a point scrolls it there, wherever the mouse is: Firefox,
+# Explorer's file list and Foxit took it (tools/scroll_probe.py, 2026-12-10), steps of 30 as smoothly as 120.
+WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x020A, 0x020E
+user32.WindowFromPoint.argtypes = (wintypes.POINT,)
+user32.WindowFromPoint.restype = wintypes.HWND
+
+
+def post_wheel(point: tuple[int, int], delta: int, horizontal: bool = False) -> bool:
+    """Turn the wheel by `delta` (120 a notch; up or right when positive) over the screen `point`, in the
+    window there; False when there is none."""
+    x, y = point
+    hwnd = user32.WindowFromPoint(wintypes.POINT(x, y))
+    if not hwnd:
+        return False
+    wparam = (delta & 0xFFFF) << 16
+    lparam = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+    return bool(user32.PostMessageW(hwnd, WM_MOUSEHWHEEL if horizontal else WM_MOUSEWHEEL, wparam, lparam))
+
+
+user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+user32.GetAncestor.restype = wintypes.HWND
+GA_ROOT = 2
+
+
+def scroll_point(pressed: tuple[int, int] | None, window: int) -> tuple[int, int] | None:
+    """Where to turn the wheel for `window`: the point last clicked, while it still lies in that window
+    (the part of the page clicked), else the window's middle; None without a window."""
+    if not window:
+        return None
+    if pressed is not None:
+        hit = user32.WindowFromPoint(wintypes.POINT(*pressed))
+        if hit and user32.GetAncestor(hit, GA_ROOT) == window:
+            return pressed
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(window, ctypes.byref(rect)) or rect.right <= rect.left:
+        return None
+    return (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
 
 
 def is_terminal(hwnd: int) -> bool:
@@ -712,22 +768,8 @@ class BITMAPINFOHEADER(ctypes.Structure):
 
 
 def set_app_id(app_id: str) -> None:
-    """Own taskbar identity: without it the windows are grouped under pythonw.exe with Python's icon.
-    An MSIX package already has one, tied to its Start entry, so it keeps that."""
-    if package_family() is None:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(app_id))
-
-
-def package_family() -> str | None:
-    """The MSIX package family name when this copy runs from a package (Microsoft Store), else None."""
-    length = ctypes.c_uint32(0)
-    kernel32 = ctypes.windll.kernel32
-    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(length), None) != 122:   # ERROR_INSUFFICIENT_BUFFER
-        return None   # 15700 APPMODEL_ERROR_NO_PACKAGE: an ordinary install, the ZIP or the source
-    name = ctypes.create_unicode_buffer(length.value)
-    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(length), name) != 0:
-        return None
-    return name.value
+    """Own taskbar identity: without it the windows are grouped under pythonw.exe with Python's icon."""
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(app_id))
 
 
 def use_custom_thumbnail(hwnd: int) -> None:

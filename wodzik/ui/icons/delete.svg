@@ -1,4 +1,4 @@
-<!-- @license lucide-static v1.73.0 - ISC -->
+<!-- @license lucide-static v1.73.0 - ISC; stroke-width 2.6 instead of 2, like the panel's icons -->
 <svg
   class="lucide lucide-delete"
   xmlns="http://www.w3.org/2000/svg"
@@ -7,7 +7,7 @@
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width="2"
+  stroke-width="2.6"
   stroke-linecap="round"
   stroke-linejoin="round"
 >

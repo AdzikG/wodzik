@@ -4,6 +4,20 @@ Wodzik nie aktualizuje się sam: nowa wersja to nowy instalator. Najnowsze na g�
 
 ## Niewydane
 
+## 0.14.0 (2026-12-10)
+
+- Nowy klawisz Ster: gałka za spacją (w T9 w miejscu Alt, a Alt w miejscu Win). Przytrzymaj ją i odsuń mysz: w polu tekstowym kursor idzie w bok po znakach, dalej po słowach, a na końcu skacze na początek albo koniec wiersza; w górę i w dół po wierszach, dalej po stronach. W arkuszu chodzi po komórkach. Gdzie indziej przewija okno, w które ostatnio kliknięto (strony, pliki, PDF-y), tym szybciej, im dalej odsuniesz mysz, choć kursor jest na klawiaturze. Z Shiftem zaznacza. Ruch idzie w jednym kierunku naraz: drobne odchylenie w bok albo w górę go nie zmienia. Na czas sterowania klawiatura robi się przezroczysta, a nad gałką widać, co się rusza: krzyżyk znaków, słów, wierszy i stron albo kółko ze strzałkami przewijania. Z autoklikiem wystarczy zatrzymać na nim kursor, a koniec to postój w środku. Kliknięcie pokazuje, co Ster robi w danym miejscu. Wyłączysz go i ustawisz czułość w Ustawienia → Pisanie → Ster; wyłączony oddaje miejsce spacji.
+
+- Przycisk „Aa” przy tekście zaznaczonym w innym programie zmienia wielkość liter: ala ma kota → Ala ma kota → ALA MA KOTA → ala ma kota. Zaznaczenie zostaje, więc kolejne kliknięcia przechodzą dalej. Działa tam, gdzie przycisk nawiasu: jedna linia do 500 znaków, nie w trybie programowania. Shift zostaje zwykłym Shiftem (Shift+Enter, Shift+strzałki).
+
+- Dwie spacje po słowie dają kropkę ze spacją, a następne słowo zaczyna się wielką literą, jak w telefonie. Po słowie ze swipe'a albo z paska wystarczy jedna spacja więcej. Wyłączysz to w Ustawienia → Podpowiedzi → Dwie spacje to kropka; nie działa w trybie programowania, terminalu i polu hasła.
+
+- Swipe zaczęty przez pomyłkę na znaku obok litery (np. przecinek przy m, średnik przy l, minus przy p) działa: liczy się od najbliższej litery. Wcześniej takie przeciągnięcie nie wpisywało nic. Zwykły klik na znak dalej go wpisuje.
+
+- Ikona Backspace ma grubszą linię, jak ikony panelu skrótów: lepiej widać ją zwłaszcza w ciemnym motywie.
+
+- Poprawione: w trybie prywatnym, w polu hasła i w wykluczonych programach przeciągnięcie po literach rysowało ślad swipe, ale nic nie wpisywało. Teraz swipe jest tam wyłączony: bez śladu, przeciągnięcie działa jak klik.
+
 ## 0.13.0 (2026-12-07)
 
 - Instalator pokazuje we właściwościach pliku wersję i prawa autorskie. Opis wydania prowadzi do zasad podpisywania (https://wodzik.app/podpis.html). Autor zapisany z polskimi znakami: Paweł Giziński.

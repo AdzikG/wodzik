@@ -82,11 +82,15 @@ DEFAULTS: dict[str, Any] = {
                "word_backspace": False,    # a hold on Backspace deletes words, a click one character
                "number_row": False,        # a row of digits above the letters (QWERTY text, not code or T9)
                "hold_digits": True,        # without that row: a hold on q-p offers their digits
-               "smileys": "emoji"},        # the set the smiley key opens first: emoji | emoticons (text, :-))
+               "smileys": "emoji",         # the set the smiley key opens first: emoji | emoticons (text, :-))
+               # Ster (engine/ster.py): the knob key by the space bar that moves the caret or scrolls;
+               # ster_sensitivity: above 1 the rings of its zones are drawn closer to the centre
+               "ster": True, "ster_sensitivity": 1.0},
     # learn: record new words in the personal dictionary; emoji: emoji for the typed word in the bar (serce: ❤️)
     # no_space_before: characters that take the automatic space after a swiped or picked word away (test/)
+    # double_space_period: a second Space right after a word gives ". " (as on phones)
     "prediction": {"autocorrect": True, "auto_space": True, "auto_capitalize": True, "next_word": True,
-                   "learn": True, "emoji": True, "no_space_before": "/)]}"},
+                   "learn": True, "emoji": True, "no_space_before": "/)]}", "double_space_period": True},
     # place: where actions for text selected in another program show up: bar (the suggestion bar),
     # bubble (a small window above the selection) or off; clipboard_preview: "Wklej: ..." in the bar
     # for a while after a copy and after entering a text field
@@ -165,7 +169,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "appearance.opacity": (0.2, 1.0), "appearance.idle_opacity": (0.25, 1.0), "appearance.font_scale": (0.7, 1.5),
     "appearance.key_gap": (1, 14), "typing.hold_ms": (150, 1000), "accessibility.dwell_ms": (300, 2000),
     "diver.delay_ms": (0, 3000), "diver.unseen_ms": (1000, 8000), "diver.return_ms": (0, 1000), "diver.icon_size": (32, 128),
-    "diver.icon_opacity": (0.3, 1.0),
+    "diver.icon_opacity": (0.3, 1.0), "typing.ster_sensitivity": (0.5, 2.0),
 }
 CHOICES: dict[str, tuple[str, ...]] = {
     "appearance.theme": ("graphite", "midnight", "forest", "sand", "mist", "system", "light", "dark", "contrast"),

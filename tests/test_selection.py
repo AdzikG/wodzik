@@ -1,6 +1,6 @@
 from wodzik.focusguard import Selection
 from wodzik.engine.personal import MIN_USES, PersonalDictionary, learnable
-from wodzik.selection import WRAP_MAX, actions_for, can_wrap, missing_words, preview, wrapped
+from wodzik.selection import WRAP_MAX, actions_for, can_wrap, missing_words, next_case, preview, wrapped
 from wodzik.ui.layouts import IMAGE, selection_row, suggestion_row
 from wodzik.winapi import PRIVATE, UNLISTED, ClickWatcher, clipboard_privacy
 
@@ -25,6 +25,37 @@ def press_release(mouse, watcher, move=(0, 0)):
     mouse.down = False
     watcher.clicked()
     return watcher.selected
+
+
+def test_aa_is_offered_where_the_selection_can_be_retyped():
+    always, never = (lambda w: True), (lambda w: False)
+    field = Selection(readable=True, text="ala ma kota", editable=True)
+    assert "recase" in actions_for(field, always, never, never, wrap=True)[0]
+    assert "recase" not in actions_for(field, always, never, never)[0]                         # code mode
+    digits = Selection(readable=True, text="123", editable=True)
+    assert "recase" not in actions_for(digits, always, never, never, wrap=True)[0]           # no letters
+
+
+def test_aa_cycles_the_case_of_a_selection():
+    steps = ["ala ma kota"]
+    for _ in range(3):
+        steps.append(next_case(steps[-1]))
+    assert steps == ["ala ma kota", "Ala ma kota", "ALA MA KOTA", "ala ma kota"]
+    assert next_case("ala Ma") == "Ala ma"                  # mixed: the sentence form first
+    assert next_case("„żółw”") == "„Żółw”"                  # the first letter, after punctuation
+    assert next_case("a") == "A" and next_case("A") == "a"  # one letter: two steps
+    assert next_case("123 !") == "123 !"                    # no letters: Shift is plain Shift
+
+
+def test_aa_retypes_the_selection_and_selects_it_again():
+    from types import SimpleNamespace
+    from wodzik.app import Controller
+    from wodzik.output import BufferOutput
+    out = BufferOutput()
+    s = SimpleNamespace(_wrap_text="żółw", _selection=(["copy"], "", []), output=out,
+                        composer=SimpleNamespace(reset=lambda: None), bubble=SimpleNamespace(isVisible=lambda: False))
+    Controller._recase_selection(s)
+    assert out.buffer == "Żółw" and out.combos == [["shift", "left"]] * 4 and s._wrap_text == "Żółw"
 
 
 def test_a_drag_selects_and_a_click_does_not():
@@ -112,7 +143,8 @@ def test_unknown_selection_in_a_field_offers_copy_and_cut_only():
 
 def test_wrap_actions_for_one_line_in_a_field():
     field = Selection(readable=True, text="kota i psa", editable=True)
-    assert actions_for(field, always, never, never, wrap=True)[0] == ["copy", "cut", "delete", "wrap_paren", "wrap_quote"]
+    assert actions_for(field, always, never, never, wrap=True)[0] == ["copy", "cut", "delete", "wrap_paren", "wrap_quote",
+                                                                      "recase"]
     assert "wrap_paren" not in actions_for(field, always, never, never)[0]                        # code mode
     page = Selection(readable=True, text="kota i psa")
     assert actions_for(page, always, never, never, wrap=True)[0] == ["copy"]

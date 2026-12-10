@@ -64,6 +64,7 @@ class TypingOptions:
     next_word: bool = True
     learn: bool = True
     no_space_before: str = ""   # these take the automatic space away and add none after them (test/, (dom))
+    double_space_period: bool = False   # a second space right after a word's space turns it into ". "
 
 
 class Composer:
@@ -84,6 +85,7 @@ class Composer:
         self._foreign = 0            # leading characters of self.text that were pasted, not typed
         self.auto_space = False      # the trailing space was inserted by us, not the user
         self.cap_pending = False     # next letter starts a sentence
+        self._spaced: str | None = None   # self.text right after the last Space: a second one makes ". "
         self._revert: tuple[str, str] | None = None  # (typed, corrected) of the last autocorrect
         self._swiped: tuple[str, list[str]] | None = None  # (typed word, other readings) of the last swipe
         self._swipe_noted = False   # its word pair was recorded
@@ -489,12 +491,27 @@ class Composer:
                 self._join_boundary()
                 return
             self.end_join()         # Space twice: the name is done, and here is a real space
+        spaced, self._spaced = self._spaced, None
+        if self._double_space(spaced):
+            self.auto_space = True   # the space goes back after the dot, as with a dot typed after a word
+            self.type_char(".")
+            return
         if self.auto_space:  # the space is already there
             self.auto_space = False
             self._revert = None
+            self._spaced = self.text   # the press that met the automatic space counts as the first one
             return
         self._revert = self._finish_word()
         self._emit(" ")
+        self._spaced = self.text
+
+    def _double_space(self, spaced: str | None) -> bool:
+        """A second Space right after the one that ended a word: "kot  " becomes "kot. " (as on phones).
+        Not after a dot or a comma, in an address, in code or in a password (options off there)."""
+        text = self.text
+        return (self.options.double_space_period and not self.coding and spaced == text and len(text) >= 2
+                and text[-1] == " " and (text[-2].isalnum() or text[-2] in ")]\"'”»") and not self._t9
+                and not self._in_address())
 
     @property
     def glued(self) -> bool:

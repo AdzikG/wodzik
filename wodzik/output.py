@@ -82,6 +82,15 @@ class SendInputOutput:
             self._settle(moving=True)
             self._key("right" if count > 0 else "left", abs(count))
 
+    def select_back(self, count: int) -> None:
+        """Select the `count` characters before the caret (Shift + Left), as key events everywhere: a
+        posted arrow knows no Shift. Waits as arrows after text do (MOVE_GAP_S)."""
+        if count > 0:
+            self._erased = False
+            self._settle(moving=True)
+            winapi.send_combo(["shift", "left"], repeat=count)
+            self._keys_at = time.monotonic()
+
     def _key(self, key: str, repeat: int = 1) -> None:
         control = self._posted()
         if control:
@@ -138,3 +147,7 @@ class BufferOutput:
 
     def combo(self, keys: list[str]) -> None:
         self.combos.append(self.held + keys)
+
+    def select_back(self, count: int) -> None:
+        """Shift + Left `count` times; the buffer keeps no selection, only the keys are recorded."""
+        self.combos += [self.held + ["shift", "left"]] * count

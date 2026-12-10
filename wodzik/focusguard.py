@@ -31,6 +31,7 @@ UIA_ARIA_PROPERTIES_PROPERTY = 30102
 UIA_IS_TEXT_PATTERN_AVAILABLE_PROPERTY = 30040
 UIA_IS_KEYBOARD_FOCUSABLE_PROPERTY = 30009
 UIA_EDIT, UIA_DOCUMENT, UIA_COMBO_BOX, UIA_SPINNER = 50004, 50030, 50003, 50016
+UIA_DATA_ITEM = 50029
 UIA_BOUNDING_RECTANGLE_PROPERTY = 30001
 VT_BOOL, VT_I4, VT_BSTR, VT_R8, VT_ARRAY = 11, 3, 8, 5, 0x2000
 GWL_STYLE, ES_NUMBER = -16, 0x2000
@@ -246,6 +247,7 @@ class PasswordWatcher:
                  on_selection: Callable[[Selection | None], None] | None = None):
         self.secret = False
         self.terminal = False           # the focus is in a web terminal (xterm.js), set before on_focus
+        self.cells = False              # ... in a cell of a grid (UIA DataItem: a spreadsheet), likewise
         self.available = True          # False if UI Automation could not be started
         self.on_change = on_change      # called from the watcher's thread
         self.on_focus = on_focus        # likewise, after every look
@@ -286,9 +288,10 @@ class PasswordWatcher:
             try:
                 secret, editable, numeric = self._look(automation, element)
                 self.terminal = bool(element) and XTERM_CLASS in self._class_name(element)
+                self.cells = bool(element) and self._control_type(element) == UIA_DATA_ITEM
             except OSError:
                 secret, editable, numeric = False, False, False
-                self.terminal = False
+                self.terminal = self.cells = False
             changed = self._replace_focused(automation, element)
             if secret != self.secret:
                 self.secret = secret
@@ -334,6 +337,14 @@ class PasswordWatcher:
             changed = hr != 0 or not same.value
         _release(previous)
         return changed
+
+    @staticmethod
+    def _control_type(element: ctypes.c_void_p) -> int:
+        value = _VARIANT()
+        if _call(element, GET_CURRENT_PROPERTY_VALUE, UIA_CONTROL_TYPE_PROPERTY, ctypes.byref(value),
+                 argtypes=(ctypes.c_int, ctypes.c_void_p)):
+            return 0
+        return value.value & 0xFFFFFFFF if value.vt == VT_I4 else 0
 
     @staticmethod
     def _class_name(element: ctypes.c_void_p) -> str:

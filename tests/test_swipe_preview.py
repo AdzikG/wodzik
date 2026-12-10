@@ -97,6 +97,38 @@ def test_a_swipe_released_above_the_keys_goes_to_the_drop_target():
     grid.deleteLater()
 
 
+def test_a_swipe_begun_on_a_symbol_beside_a_letter_starts_on_that_letter():
+    grid = KeyGrid(build_theme("graphite"))
+    grid.set_rows(layouts.key_rows("letters", polish=True))
+    grid.resize(1000, 280)
+    grid.swipe_enabled = True
+    grid.grab()
+    swiped, clicked = [], []
+    grid.swiped.connect(swiped.append)
+    grid.activated.connect(lambda key, right: clicked.append(key.value))
+
+    def send(kind, pos, buttons=Qt.MouseButton.LeftButton):
+        button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
+        QApplication.sendEvent(grid, QMouseEvent(kind, pos, pos, button, buttons, Qt.KeyboardModifier.NoModifier))
+
+    comma, m, a = (grid.key_rect(k).center() for k in ("c:,", "c:m", "c:a"))
+    send(QEvent.Type.MouseButtonPress, comma)
+    send(QEvent.Type.MouseMove, a)
+    send(QEvent.Type.MouseButtonRelease, a, Qt.MouseButton.NoButton)
+    assert len(swiped) == 1 and not clicked
+    assert swiped[0][0] == grid._swipe_path([m])[0]   # the decoder sees it start on m
+    send(QEvent.Type.MouseButtonPress, comma)             # a click on the comma still types it
+    send(QEvent.Type.MouseButtonRelease, comma, Qt.MouseButton.NoButton)
+    assert clicked == [","] and len(swiped) == 1
+    grid.set_rows(layouts.key_rows("sym1", polish=True))  # no letters near: a drag starts no swipe
+    grid.grab()
+    send(QEvent.Type.MouseButtonPress, grid.key_rect("c:,").center())
+    send(QEvent.Type.MouseMove, QPointF(100, 100))
+    send(QEvent.Type.MouseButtonRelease, QPointF(100, 100), Qt.MouseButton.NoButton)
+    assert len(swiped) == 1
+    grid.deleteLater()
+
+
 def test_a_recorded_swipe_keeps_when_each_point_was_drawn():
     log = GestureLog()
     log.enabled = True

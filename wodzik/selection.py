@@ -28,6 +28,22 @@ def wrapped(text: str, action: str) -> str:
     return text[:start] + opening + core + closing + text[start + len(core):]
 
 
+def next_case(text: str) -> str:
+    """The "Aa" button on a selection (Shift on phones; on a PC Shift keeps Shift+Enter and the like):
+    ala ma kota -> Ala ma kota -> ALA MA KOTA -> ala ma kota.
+    Mixed case (iPhone, ala Ma) goes to the sentence form first. Text without letters stays."""
+    lower = text.lower()
+    i = next((n for n, ch in enumerate(lower) if ch.isalpha()), None)
+    if i is None:
+        return text
+    sentence = lower[:i] + lower[i].upper() + lower[i + 1:]
+    if text == sentence and sentence != text.upper():
+        return text.upper()
+    if text == text.upper() and text != lower:
+        return lower
+    return sentence
+
+
 def _inside(point: tuple, rect: tuple, margin: float = 0) -> bool:
     x, y, w, h = rect
     return x - margin <= point[0] <= x + w + margin and y - margin <= point[1] <= y + h + margin
@@ -73,6 +89,8 @@ def actions_for(selection, accepts: Callable[[str], bool], known: Callable[[str]
     actions = ["copy"] + (["cut", "delete"] if selection.editable else [])
     if wrap and selection.editable and can_wrap(selection.text):
         actions += list(WRAPS)
+        if next_case(selection.text) != selection.text:
+            actions.append("recase")
     word = text.strip(WORD_PUNCTUATION)
     if not word or any(ch.isspace() for ch in word) or not accepts(word):
         return actions, ""
