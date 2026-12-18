@@ -12,7 +12,7 @@ from typing import Iterator
 
 from ..protect import protect, unprotect
 
-MAX_GESTURES = 3000   # recording stops here; a few hundred are enough for tuning
+MAX_GESTURES = 10000  # recording stops here; a few hundred are enough for tuning
 MAX_POINTS = 128      # longer paths are thinned out evenly
 _HEADER = struct.Struct("<II")   # bytes of the block, records in it
 

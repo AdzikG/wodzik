@@ -150,7 +150,7 @@ def main() -> None:
                         "sys.exit(main())\n", encoding="utf-8")
     package = ROOT / "wodzik"
     data = [(package / "data" / f"{lang}.{kind}", "wodzik/data")
-            for lang in ("pl", "en") for kind in ("tsv", "bigrams.npz", "trigrams.npz")]
+            for lang in ("pl", "en") for kind in ("tsv", "bigrams.npz", "trigrams.npz", "letters.npz")]
     data += [(package / "data" / "emoji_pl.tsv", "wodzik/data"), (package / "data" / "swipe_net.npz", "wodzik/data"),
              (package / "data" / "swipe_net_t9.npz", "wodzik/data"),
              (package / "ui" / "icons", "wodzik/ui/icons"),

@@ -107,6 +107,7 @@ class PersonalDictionary:
         self.blocked: set[str] = set()                 # lowercased words the user never wants suggested
         self.recent_smileys: list[str] = []            # emoji and emoticons, the last used first
         self.favourite_smileys: list[str] = []         # pinned by the user, in the order pinned
+        self.names_checked = path is None or not path.exists()   # restore_names() has nothing (more) to do
         self.dirty = False
         self.load_error: str | None = None
         self.on_change: Callable[[], None] | None = None   # the set of words changed
@@ -132,6 +133,7 @@ class PersonalDictionary:
                 self.recent_smileys = [str(s) for s in data.get("recent_smileys", [])][:MAX_SMILEYS]
                 self.favourite_smileys = [str(s) for s in data.get("favourite_smileys", [])][:MAX_SMILEYS]
                 self.hand.load(data.get("hand"))
+                self.names_checked = data.get("names_checked") is True
             except (OSError, ValueError, AttributeError, TypeError) as exc:
                 # Keep the unreadable file; this session learns in memory and does not overwrite it.
                 self.load_error = str(exc)
@@ -154,7 +156,8 @@ class PersonalDictionary:
         if not self.dirty or self.path is None:
             return
         # the hand stays out of a backup: another computer has another mouse
-        data = json.dumps({**self.export_data(), "hand": self.hand.dump()}, ensure_ascii=False)
+        data = json.dumps({**self.export_data(), "hand": self.hand.dump(), "names_checked": self.names_checked},
+                          ensure_ascii=False)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(self.path, protect(data.encode("utf-8")))
@@ -234,6 +237,7 @@ class PersonalDictionary:
         for smiley in data["recent_smileys"]:
             if smiley not in self.recent_smileys and len(self.recent_smileys) < MAX_SMILEYS:
                 self.recent_smileys.append(smiley)
+        self.names_checked = False   # an old backup may bring such names back
         self._changed(words=True)
 
     # --- blocked suggestions ----------------------------------------------------
@@ -269,6 +273,20 @@ class PersonalDictionary:
                 self.uses[word] = MIN_USES
                 added = True
         if added:
+            self._stale()
+            self._changed(words=True)
+
+    def restore_names(self, is_name: Callable[[str], bool]) -> None:
+        """Once: up to 0.14.0 a name that opened a sentence was counted in small letters (adrian), and then
+        typed and offered so. Its uses go to the name; later small letters are the user's own choice."""
+        if self.names_checked:
+            return
+        self.names_checked = self.dirty = True
+        wrong = [w for w in self.uses if w == w.lower() and is_name(w)]
+        for word in wrong:
+            name = word.capitalize()
+            self.uses[name] = self.uses.get(name, 0) + self.uses.pop(word)
+        if wrong:
             self._stale()
             self._changed(words=True)
 

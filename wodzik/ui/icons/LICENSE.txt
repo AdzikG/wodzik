@@ -1,4 +1,5 @@
-The .svg files in this folder are from Lucide (https://lucide.dev), lucide-static 1.73.0, unmodified.
+The w-*.svg files in this folder are drawn for Wodzik (tools/build_icons.py), under its own license.
+The private mode icon (_INCOGNITO in wodzik/ui/keygrid.py) is from Lucide (https://lucide.dev), lucide-static 1.73.0:
 
 ISC License
 

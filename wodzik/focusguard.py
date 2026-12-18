@@ -254,7 +254,7 @@ class PasswordWatcher:
         self.on_selection = on_selection   # after a look asked with selection=True; None in a password field
         self._wake = threading.Event()
         self._want_selection = False
-        self._want_caret: tuple[int, Callable[[str | None], None]] | None = None   # see read_caret
+        self._want_caret: list[tuple[int, Callable[[str | None], None]]] = []   # see read_caret
         self._focused: ctypes.c_void_p | None = None   # the control of the last look, held on the watcher's thread
         threading.Thread(target=self._run, daemon=True, name="password-watcher").start()
 
@@ -267,8 +267,8 @@ class PasswordWatcher:
     def read_caret(self, chars: int, answer: Callable[[str | None], None]) -> None:
         """Read up to `chars` characters before the caret of the focused control (read_before_caret) and
         call `answer` with them from the watcher's thread; None in a password field or if it cannot tell.
-        Returns immediately."""
-        self._want_caret = (chars, answer)
+        Returns immediately; every request gets its answer."""
+        self._want_caret.append((chars, answer))
         self._wake.set()
 
     def _run(self) -> None:
@@ -302,13 +302,14 @@ class PasswordWatcher:
             wanted, self._want_selection = self._want_selection, False
             if wanted and self.on_selection:
                 self.on_selection(None if secret else self._selection(automation, editable))
-            caret, self._want_caret = self._want_caret, None
-            if caret:
+            asked, self._want_caret = self._want_caret, []
+            if asked:
                 try:
-                    seen = None if secret else read_before_caret(automation, caret[0])
+                    seen = None if secret else read_before_caret(automation, max(chars for chars, _ in asked))
                 except OSError:
                     seen = None
-                caret[1](seen)
+                for chars, answer in asked:
+                    answer(seen if seen is None else seen[-(2 * chars + 16):])
 
     @staticmethod
     def _selection(automation: ctypes.c_void_p, editable: bool) -> Selection:

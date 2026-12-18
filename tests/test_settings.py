@@ -112,8 +112,8 @@ def test_an_unreadable_or_empty_settings_file_is_copied_before_it_is_replaced(tm
 
 def test_icon_names_from_a_file_never_become_paths_elsewhere():
     from wodzik.ui.keygrid import icon_file, panel_icon
-    assert icon_file("mic") is not None and icon_file("panel:undo-2") is not None
-    assert panel_icon("undo-2") == "panel:undo-2" and panel_icon("mic") == "mic"
+    assert icon_file("w-mic") is not None and icon_file("panel:undo-2") is not None
+    assert panel_icon("undo-2") == "panel:undo-2" and panel_icon("w-mic") == "w-mic"
     assert panel_icon("E710") == "panel:e710" and not panel_icon("E000")   # Segoe codes of older panels
     for name in ("//server/share/x", r"\\server\share\x","../../../Windows/win", "C:/temp/x", "UNDO-2", 7,
                  "panel:../x", "panel://server/share/x", "panel:panel:undo-2"):

@@ -1,25 +1,27 @@
 """Ranks completion, correction and next-word candidates."""
 from math import log10
 
+from .letters import EDITS, LetterClick, letter_click
 from .lexicon import Lexicon
 from .personal import BASE_ZIPF as PERSONAL_ZIPF
-from .textutil import NEIGHBORS, POLISH_DIACRITICS, START, fold, match_case, respects_diacritics
+from .textutil import POLISH_DIACRITICS, START, fold, match_case, respects_diacritics
 
 LANGUAGES = ("pl", "en")
 LANGUAGE_MODES = {"pl": ("pl",), "en": ("en",), "pl+en": ("pl", "en")}
 
 EXACT_BONUS = 1.5         # a word of exactly the typed length beats longer completions
-NEIGHBOR_PENALTY = 2.5    # corrections of a missed click rank below literal matches
-EXTRA_LETTER_PENALTY = 2.5
-SWAP_PENALTY = 2.5
-MISSING_LETTER_PENALTY = 3.0
+ONE_SLIP = 2.5            # what a miss costs (letters.py): corrections of a click rank below literal matches
+MAX_SLIPS = 5.0           # ... and what all the misses of a word may
+TWO_EDITS = 6.0           # ... when two letters may be missing, extra or swapped, which is searched only in
+MIN_TWO_EDITS_LEN = 5     # longer fragments
+SPARSE_BAR = 5            # ... and while fewer candidates than this were found, however long the bar is
+CLOSE_CALL = 0.4          # share of ONE_SLIP below which a click was so near the edge that it may be either key
+OFTEN = 3                  # uses from which a word is the user's habit (T9 offers it before it is typed to the end)
 SHORT_WORD_ZIPF = 5.3      # one or two letters typed: only common words are offered for a missed click (i: o, ns: na)
 SHORT_WORDS = 2            # ... this many: more pushed the words being typed out of sight (fo: to, do, co, go)
 SHORT_PREFIX_PENALTY = 0.5  # per letter below 5: short prefixes are close to too many words
-ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 MIN_CORRECTION_LEN = 3
-MIN_TWO_SLIPS_LEN = 5     # two slips are only searched in longer fragments
-SPARSE_BAR = 5            # ... and only while fewer candidates than this were found, however long the bar is
+ACCENTS_CLEARLY = 1.0     # zipf steps by which a word with Polish letters must beat the known word typed (ze: że)
 # Word probability = mix of its overall frequency and how often it follows the previous word.
 UNIGRAM_WEIGHT = 0.3
 BIGRAM_WEIGHT = 0.7
@@ -27,6 +29,15 @@ TRIGRAM_WEIGHT = 0.6      # share of what followed the last two words when mixed
 HISTORY_WEIGHT = 0.6      # share of the user's own word pairs when mixed with the language model's
 RECENT_WEIGHT = 0.1       # how much the words typed lately count next to the language model, while clicking
 PAIR_WEIGHT = 0.7         # within the user's history: share of what followed the last two words
+
+
+def _rate(zipf: float, followers: dict[str, float], word: str, lately: float = 0.0) -> float:
+    """How likely the word is here, in zipf steps: its frequency mixed with how often it follows the context."""
+    if not followers:
+        return log10(10 ** (zipf - 9) + lately) + 9 if lately else zipf
+    logp = followers.get(word)
+    bigram = BIGRAM_WEIGHT * 10 ** logp if logp is not None else 0.0
+    return log10(UNIGRAM_WEIGHT * 10 ** (zipf - 9) + bigram + lately) + 9
 
 
 def is_abbreviation(word: str) -> bool:
@@ -153,8 +164,17 @@ class Predictor:
         quarantine = self.code_quarantine if self.coding else self.quarantine
         return any(word in lex for lex in self.active) or word.lower() in quarantine
 
+    def often(self, word: str, uses: int = OFTEN) -> bool:
+        """The user's own habit; common dictionary words are not counted, so they are none."""
+        history = self.active_history
+        return history is not None and history.uses.get(word, 0) >= uses
+
     def in_languages(self, word: str) -> bool:
         return any(word in lex for lex in self.languages)
+
+    def only_capitalized(self, word: str) -> bool:
+        """A name: the dictionaries know the word with a capital and not in small letters."""
+        return self.in_languages(word.capitalize()) and not self.in_languages(word.lower())
 
     def common(self, word: str) -> bool:
         """A dictionary word frequent enough that the personal dictionary could not rank it higher."""
@@ -171,38 +191,37 @@ class Predictor:
         own = self.own_followers(context)
         return sorted(best, key=lambda w: (-own.get(w, 0.0), -best[w], w))[:k]
 
-    def suggest(self, typed: str, k: int = 5, context: str | None = None) -> list[str]:
+    def suggest(self, typed: str, k: int = 5, context: str | None = None,
+                clicks: list[LetterClick] | None = None) -> list[str]:
         """Candidates for the suggestion bar, best first, in the typed capitalisation.
 
         `context` is the previous word (or START); it reorders candidates by how
         likely they are to follow it. With nothing typed the result is the next-word guess.
+        `clicks`: where on their keys the letters were clicked, one for each; without it they count as
+        clicked in the middle.
         """
         if not typed:
             return self.next_words(context, k)
         prefix = fold(typed)
         followers = [self.followers(lex, context) for lex in self.active]
         scores: dict[str, float] = {}
+        # Clicking slips must not empty the bar: odfpo -> odpowiedź. A digit comes from another layer, not
+        # from a missed letter key; one or two characters of a name in code are too little to guess from.
+        forgiving = (not POLISH_DIACRITICS.intersection(typed.lower()) and not any(ch.isdigit() for ch in prefix)
+                     and prefix.isascii() and bool(prefix) and not (self.coding and len(prefix) < MIN_CORRECTION_LEN))
+        if forgiving and (clicks is None or len(clicks) != len(prefix)):
+            clicks = [letter_click(ch) for ch in prefix]
+        own_price = sum(c.price for c in clicks) if forgiving else 0.0   # what the letters typed cost themselves
         # a letter or two leave many words open: one typed a moment ago is then likelier than its frequency says
         history = None if self.coding else self.active_history
         recent = history.recent if history is not None else None
 
         def rate(source: int, word: str, zipf: float) -> float:
-            follow = followers[source]
-            lately = RECENT_WEIGHT * recent.share(word) if recent is not None else 0.0
-            if not follow:
-                return log10(10 ** (zipf - 9) + lately) + 9 if lately else zipf
-            logp = follow.get(word)
-            bigram = BIGRAM_WEIGHT * 10 ** logp if logp is not None else 0.0
-            return log10(UNIGRAM_WEIGHT * 10 ** (zipf - 9) + bigram + lately) + 9
+            return _rate(zipf, followers[source], word, RECENT_WEIGHT * recent.share(word) if recent is not None else 0.0)
 
         def offer(word: str, score: float) -> None:
             if score > scores.get(word, float("-inf")) and not self.blocked(word):
                 scores[word] = score
-
-        def offer_completions(source: int, lex: Lexicon, variant: str, penalty: float) -> None:
-            for word, zipf in lex.complete(variant, k):
-                bonus = EXACT_BONUS if len(fold(word)) == len(variant) else 0.0
-                offer(word, rate(source, word, zipf) + bonus - penalty)
 
         lately_typed = recent.starting(prefix) if recent is not None else ()
         for source, lex in enumerate(self.active):
@@ -213,41 +232,39 @@ class Predictor:
             for word, zipf in literal:
                 if respects_diacritics(typed, word):
                     bonus = EXACT_BONUS if len(fold(word)) == len(prefix) else 0.0
-                    offer(word, rate(source, word, zipf) + bonus)
+                    offer(word, rate(source, word, zipf) + bonus - own_price)
 
-        if len(prefix) < MIN_CORRECTION_LEN and not self.coding and not POLISH_DIACRITICS.intersection(typed.lower()):
-            missed = {prefix[:i] + alt + prefix[i + 1:] for i, ch in enumerate(prefix) for alt in NEIGHBORS.get(ch, "")}
-            meant: dict[str, float] = {}
-            for source, lex in enumerate(self.active):
-                for word, zipf in (entry for variant in missed for entry in lex.exact(variant)):
-                    if zipf >= SHORT_WORD_ZIPF and not self.blocked(word):
-                        meant[word] = max(meant.get(word, -99.0), rate(source, word, zipf))
-            for word in sorted(meant, key=lambda w: (-meant[w], w))[:SHORT_WORDS]:
-                offer(word, meant[word] + EXACT_BONUS - NEIGHBOR_PENALTY)
-
-        # Clicking slips must not empty the bar: odfpo -> odpowiedź. A digit comes from another layer,
-        # not from a missed letter key, and trying letters for it cost 12 ms per key (terg4).
-        if (len(prefix) >= MIN_CORRECTION_LEN and not POLISH_DIACRITICS.intersection(typed.lower())
-                and not any(ch.isdigit() for ch in prefix)):
+        if forgiving:
+            few = len(prefix) < MIN_CORRECTION_LEN
             length_penalty = SHORT_PREFIX_PENALTY * max(0, 5 - len(prefix))
-            one_slip = self._slips(prefix)
-            for variant, (penalty, _) in one_slip.items():
-                for source, lex in enumerate(self.active):
-                    offer_completions(source, lex, variant, penalty + length_penalty)
-            # Two slips cost far more work, so they are tried only when the bar is not full.
-            if len(scores) < min(k, SPARSE_BAR) and len(prefix) >= MIN_TWO_SLIPS_LEN:
-                tried = set(one_slip) | {prefix}
-                for variant, (penalty, settled) in one_slip.items():
-                    # the second slip lies to the right of the first, so the left part must already fit
-                    if not any(lex.has_prefix(variant[:settled]) for lex in self.active):
-                        continue
-                    for second, (penalty2, _) in self._slips(variant, settled).items():
-                        if second in tried:
-                            continue
-                        tried.add(second)
-                        for source, lex in enumerate(self.active):
-                            if lex.has_prefix(second):
-                                offer_completions(source, lex, second, penalty + penalty2)
+            meant: dict[str, float] = {}
+            keys = [(ord(c.letter), c.prices) for c in clicks]
+            trees = [(source, lex, tree) for source, lex in enumerate(self.active) if (tree := lex.tree()) is not None]
+
+            def read(budget: float, edits: tuple | None, most_edits: int = 1) -> None:
+                for source, lex, tree in trees:
+                    for at, whole, _, price in tree.walk(keys, budget, edits, k, most_edits):
+                        consider(source, lex, at, whole, price)
+
+            def consider(source: int, lex: Lexicon, at: int, whole: bool, price: float) -> None:
+                word, zipf = lex.words[at], float(lex.zipf[at])
+                if self.blocked(word):
+                    return
+                # a click between two keys is as good for either; the farther from that, the more has to
+                # speak for the word
+                doubt = min(1.0, max(0.0, (price - own_price) / ONE_SLIP))
+                if few and doubt > CLOSE_CALL and (not whole or zipf < SHORT_WORD_ZIPF):
+                    return
+                score = rate(source, word, zipf) + (EXACT_BONUS if whole else 0.0) - price
+                meant[word] = max(meant.get(word, -99.0), score - (0.0 if few else length_penalty * doubt))
+
+            read(ONE_SLIP if few else MAX_SLIPS, None if few else EDITS)
+            # two letters missing, extra or swapped (dopowidz: odpowiedź) cost more work and fit more words:
+            # only when hardly anything else does
+            if len({*scores, *meant}) < min(k, SPARSE_BAR) and len(prefix) >= MIN_TWO_EDITS_LEN:
+                read(TWO_EDITS, EDITS, most_edits=2)
+            for word in sorted(meant, key=lambda w: (-meant[w], w))[:SHORT_WORDS if few else None]:
+                offer(word, meant[word])
 
         ranked = sorted(scores, key=lambda w: (-scores[w], w))
         out: list[str] = []
@@ -279,27 +296,28 @@ class Predictor:
         fixed = match_case(typed, best)
         return fixed if fixed != typed else None
 
-    @staticmethod
-    def _slips(prefix: str, start: int = 0) -> dict[str, tuple[float, int]]:
-        """Prefixes one clicking slip away, at position `start` or later.
+    def accented(self, typed: str, context: str | None) -> str | None:
+        """The same letters with Polish marks in place of a word typed without any, when that is clearly likelier
+        after `context` (wiem, ze -> że; ze mną stays); None to keep the word.
 
-        Maps each variant to (penalty, settled): `settled` is the length of the
-        part of the variant that the slip has already fixed.
+        autocorrect() leaves such words alone, as both are in the dictionary. A typed Polish letter says that
+        the user puts them in, so the word is meant as it is; names and code are left out.
         """
-        out: dict[str, tuple[float, int]] = {}
-
-        def add(variant: str, penalty: float, settled: int) -> None:
-            if variant != prefix and penalty < out.get(variant, (99.0, 0))[0]:
-                out[variant] = (penalty, settled)
-
-        n = len(prefix)
-        for i in range(start, n):
-            for alt in NEIGHBORS.get(prefix[i], ""):          # clicked the key next to the target
-                add(prefix[:i] + alt + prefix[i + 1:], NEIGHBOR_PENALTY, i + 1)
-            if i > 0:
-                add(prefix[:i] + prefix[i + 1:], EXTRA_LETTER_PENALTY, i)          # an extra click
-                for ch in ALPHABET:                                                # a click that did not register
-                    add(prefix[:i] + ch + prefix[i:], MISSING_LETTER_PENALTY, i + 1)
-            if i + 1 < n:
-                add(prefix[:i] + prefix[i + 1] + prefix[i] + prefix[i + 2:], SWAP_PENALTY, i + 2)
-        return out
+        if (self.coding or len(typed) < 2 or not self.knows(typed) or is_abbreviation(typed)
+                or POLISH_DIACRITICS.intersection(typed.lower())):
+            return None
+        prefix, plain = fold(typed), typed.lower()
+        found = [(lex, word, zipf) for lex in self.active for word, zipf in lex.exact(prefix)]
+        if not any(word != plain and len(word) == len(plain) and word.islower() for _, word, _ in found):
+            return None
+        followers = {id(lex): self.followers(lex, context) for lex in {id(lex): lex for lex, _, _ in found}.values()}
+        stands, best, fixed = None, float("-inf"), None
+        for lex, word, zipf in found:
+            score = _rate(zipf, followers[id(lex)], word)
+            if word.lower() == plain:
+                stands = score if stands is None else max(stands, score)
+            elif len(word) == len(plain) and word.islower() and score > best and not self.blocked(word):
+                best, fixed = score, word
+        if fixed is None or stands is None or best < stands + ACCENTS_CLEARLY:   # no stands: a new word of the user's
+            return None
+        return match_case(typed, fixed)

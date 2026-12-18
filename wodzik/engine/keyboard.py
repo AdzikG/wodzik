@@ -120,8 +120,9 @@ class KeyboardLogic:
         """Alt on its own works like AltGr: keys type their alternative character (n -> ń)."""
         return self.mods["alt"] != OFF and self.mods["ctrl"] == OFF and self.mods["win"] == OFF
 
-    def char(self, ch: str, alt: str = "") -> None:
-        """alt: the key's alternative character, typed instead of ch while Alt is active."""
+    def char(self, ch: str, alt: str = "", at: tuple[float, float] | None = None) -> None:
+        """alt: the key's alternative character, typed instead of ch while Alt is active.
+        at: where on its key it was clicked (see Composer.type_char)."""
         self._tap = NO_TAP
         if alt and self.alt_chars:
             ch = alt
@@ -130,7 +131,7 @@ class KeyboardLogic:
             return
         if len(ch) == 1 and ch.isalpha() and self._capital():  # an emoticon like xD is typed as it is
             ch = ch.upper()
-        self.composer.type_char(ch)
+        self.composer.type_char(ch, at)
         for name in ("shift", "alt"):
             if self.mods[name] == ONCE:
                 self.mods[name] = OFF
@@ -168,8 +169,9 @@ class KeyboardLogic:
             return
         self._send_combo([m for m in self._held() if m not in keys] + keys)
 
-    def t9(self, digit: str) -> None:
-        """A press of a T9 key: one more letter of a word the dictionary will work out."""
+    def t9(self, digit: str, at: tuple[float, float] | None = None) -> None:
+        """A press of a T9 key: one more letter of a word the dictionary will work out.
+        at: where in the field it was clicked (see Composer.t9_key)."""
         if self.composer.secret and digit in T9_KEYS and not self._held(include_shift=False):
             # a password field shows dots and no suggestions: a dictionary guess would type another
             # password unseen, so the letters are picked one by one
@@ -180,7 +182,7 @@ class KeyboardLogic:
             self._send_combo(self._held() + [digit])
             return
         case = "upper" if self.mods["shift"] == LOCKED or self.caps else "title" if self._capital() else ""
-        self.composer.t9_key(digit, case)
+        self.composer.t9_key(digit, case, at)
         if self.mods["shift"] == ONCE:
             self.mods["shift"] = OFF
 

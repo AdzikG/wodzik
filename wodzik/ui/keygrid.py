@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath,
-                           QPen, QPixmap, QPolygonF, QRegion)
+                           QPainterPathStroker, QPen, QPixmap, QPolygonF, QRegion, QTransform)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QWidget
 
@@ -19,6 +19,9 @@ from .tip import hide_tip, show_tip
 REPEAT_DELAY_MS = 450
 REPEAT_INTERVAL_MS = 70
 HOLD_REPEAT_MS = 300   # a key with a hold value (Backspace deleting words) repeats it this often while held
+HOLD_STEADY = 4        # ... so many times at this pace, slow enough to let go in time
+HOLD_FASTER = 0.87     # ... then each wait is this part of the one before
+HOLD_FASTEST_MS = 130  # ... and never shorter than this
 TIP_DELAY_MS = 550
 ICON_DIR = Path(__file__).resolve().parent / "icons"   # Lucide SVG files, see icons/LICENSE.txt
 PANEL_ICON_DIR = ICON_DIR / "panel"   # Phosphor Bold: the shortcut panel and the bar's arrows, see panel/LICENSE.txt
@@ -26,6 +29,11 @@ PANEL = "panel:"                      # the prefix of an icon name drawn from PA
 _ICONS: dict[tuple, QPixmap] = {}   # rendered icons by (name, pixels, colour)
 _ICON_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _GLYPH_CODE = re.compile(r"[0-9A-F]{4}")   # a Segoe Fluent Icons code, as the panel's catalog stores
+
+
+def hold_wait(count: int) -> int:
+    """Milliseconds from the hold value sent for the `count`-th time to the next one: steady at first, then faster."""
+    return max(HOLD_FASTEST_MS, round(HOLD_REPEAT_MS * HOLD_FASTER ** max(0, count - HOLD_STEADY)))
 
 
 def icon_file(name) -> Path | None:
@@ -62,11 +70,23 @@ _STROKE18 = _STROKE.replace('stroke-width="2"', 'stroke-width="1.8"')
 _INCOGNITO = ('<path d="M14 18a2 2 0 0 0-4 0"/>'
               '<path d="m19 11-2.11-6.657a2 2 0 0 0-2.752-1.148l-1.276.61A2 2 0 0 1 12 4H8.5a2 2 0 0 0-1.925 1.456L5 11"/>'
               '<path d="M2 11h20"/><circle cx="17" cy="18" r="3"/><circle cx="7" cy="18" r="3"/>')
-# the diver mode (drawn for Wodzik): a keyboard on the bottom, bubbles rising from it; ui/diver_icon.py
-# paints the same shapes in two colours
-DIVER_KEYBOARD = ('<rect x="3" y="13" width="18" height="8" rx="2"/>'
-                  '<path d="M7 15.8h.01M10.3 15.8h.01M13.7 15.8h.01M17 15.8h.01M8.5 18.4h7"/>')
-DIVER_BUBBLES = '<circle cx="9" cy="8.5" r="1.6"/><circle cx="15.5" cy="9" r="2.1"/><circle cx="12.5" cy="4" r="1.1"/>'
+# The diver mode, in the style of the keys' icons (tools/build_icons.py): a solid keyboard on the bottom,
+# square bubbles rising from it; ui/diver_icon.py paints the same shapes in two colours. Rounded rectangles
+# as (x, y, width, height, radius); the first of the keyboard is its body, the rest are holes in it.
+DIVER_KEYBOARD = ((1.6, 12.4, 20.8, 10.4, 2.6), *((x - 0.95, 14.95, 1.9, 1.9, 0.38) for x in (5.6, 9.87, 14.13, 18.4)),
+                  (7.2, 18.6, 9.6, 1.8, 0.8))
+DIVER_BUBBLES = tuple((x - h, y - h, 2 * h, 2 * h, h * 0.4)
+                      for x, y, h in ((7, 8.8, 1.6), (15.8, 8.2, 1.9), (11.4, 4.6, 1.4), (16.2, 2.2, 1.1)))
+
+
+def _rounded_path(x: float, y: float, w: float, h: float, r: float) -> str:
+    """A rounded rectangle as SVG path data."""
+    return (f"M{x + r:g} {y:g}h{w - 2 * r:g}a{r:g} {r:g} 0 0 1 {r:g} {r:g}v{h - 2 * r:g}a{r:g} {r:g} 0 0 1 {-r:g} {r:g}"
+            f"h{2 * r - w:g}a{r:g} {r:g} 0 0 1 {-r:g} {-r:g}v{2 * r - h:g}a{r:g} {r:g} 0 0 1 {r:g} {-r:g}z")
+
+
+_DIVER = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="'
+          + "".join(_rounded_path(*part) for part in DIVER_KEYBOARD + DIVER_BUBBLES) + '"/></svg>')
 UI_ICONS = {
     "ui:more": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">'
                '<circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
@@ -77,8 +97,8 @@ UI_ICONS = {
     "ui:lock": _STROKE.format('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
     "ui:panel": _STROKE.format('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
     "ui:incognito": _STROKE.format(_INCOGNITO),   # the private mode
-    "ui:diver": _STROKE.format(DIVER_KEYBOARD + DIVER_BUBBLES),   # the diver mode, on the strip
-    "ui:m-diver": _STROKE18.format(DIVER_KEYBOARD + DIVER_BUBBLES),   # ... in the settings window
+    "ui:diver": _DIVER,   # the diver mode, on the strip
+    "ui:m-diver": _DIVER,   # ... in the settings window
     # a cog with six teeth and a hole: what Windows and most programs use for settings
     "ui:settings": _STROKE.format(
         '<path d="M10.3 2.6a1.7 1.7 0 0 1 3.4 0l.2 1.1a1.7 1.7 0 0 0 2.4 1l1-.5a1.7 1.7 0 0 1 2.3 2.4l-.6 1a1.7 '
@@ -232,10 +252,12 @@ ACTION_KINDS = ("shortcut", "macro", "git", "selection", "edit_pick", "edit_dele
 AUTOCLICK_KEY = "autoclick"   # the key that pauses auto-click; it answers a rest even while paused
 TRACE_REST_UNITS = 0.3        # a swipe by resting ends when the cursor stays this close (key widths) for dwell_ms
 TRACE_SHOW_MS = 250           # ... and its countdown shows only after the cursor has stood still this long
+STER_SQUARES = ((7.8, 1.35), (11.1, 0.95))   # on the Ster key: distance from the knob's centre and half a side, of 24
 STER_POLL_MS = 30         # Ster steered by rest: the cursor is read this often
 STER_LEAVE_UNITS = 1.5    # ... and steering ends this far (key widths) past the last ring
 STER_CELL = 0.4         # text: one step of the cross above the knob, in key widths
 STER_HUD_RADIUS = 0.75  # scrolling: the disc with arrows above the knob, in key widths
+STER_HUD_SCALE = 2.0    # ... both drawn up to this much larger where the window has room (too small, 2026-12-11)
 STER_KEYS_SHOWN = 0.18  # while it steers, the keys are drawn this opaque (the window is see-through there)         # while it steers, the keys fade under this much of the window's colour
 STER_IDLE_S = 4.0        # ... or when the cursor stays in the dead zone this long from the start
 SWIPE_START_UNITS = 0.45  # a drag this long (in key widths) that leaves the pressed key is a swipe
@@ -536,6 +558,7 @@ class KeyGrid(QWidget):
         self._pressed_right = False
         self._repeat = QTimer(self)
         self._repeat.timeout.connect(self._on_repeat)
+        self._hold_count = 0   # times the hold value was sent since the key went down
         self.hold_ms = 400              # holding a key this long types its alternative character
         self._hold = QTimer(self)
         self._hold.setSingleShot(True)
@@ -547,6 +570,8 @@ class KeyGrid(QWidget):
         self._trail_times: list[float] = []  # when each trail point was recorded, for the fade
         self._swiping = False
         self.preview_swipe = False      # swipe_moved is emitted while a swipe with the button down goes on
+        # where in its key the last click fell, from the centre in widths and heights of the key; None: not known
+        self.click_at: tuple[float, float] | None = None
         self.swipe_times: list[float] | None = None   # when each point of the path just sent by `swiped` was drawn
         self.drop_target = None         # called with (global position, released) while a swipe is above the grid;
         #                                 True on release: it took the swipe, `swiped` is not emitted
@@ -597,6 +622,9 @@ class KeyGrid(QWidget):
         self.ster_axis = ""             # "x" or "y": the axis Ster moves along (Steer.axis), lit in its indicator
         self.faded = False             # drawn faint: Ster steers somewhere in the window (see_through)
         self.ster_scroll = False       # it scrolls (arrows around the centre) rather than moves the caret (rings)
+        # a see-through widget over the whole window that draws Ster's indicator (larger than this grid
+        # has room for); None: the grid draws it itself
+        self.ster_overlay: QWidget | None = None
         self._ster_key: Key | None = None
         self._ster_from: QPointF | None = None   # where steering began (the press or the rest)
         self._ster_at = QPointF()
@@ -1115,6 +1143,7 @@ class KeyGrid(QWidget):
         self._dwell_spent = key.id if key is not None else ""   # clicked by hand: no auto-click on top of it
         self._tip.stop()
         hide_tip()
+        self._note_click(key, event.position())
         self._pressed_right = event.button() == Qt.MouseButton.RightButton
         self._hold_fired = False
         self._swiping = False
@@ -1190,6 +1219,16 @@ class KeyGrid(QWidget):
         if key and not key.repeat and not self._hold_fired and on_key:
             self.activated.emit(key, self._pressed_right)
 
+    def _note_click(self, key: Key | None, pos: QPointF | None) -> None:
+        """Where in its key a click falls (see click_at); the gap around a key belongs to it."""
+        self.click_at = None
+        if key is not None and pos is not None and key.kind in ("t9", "char"):
+            rect = self.key_rect(key.id)
+            if rect is not None and rect.width() > 0 and rect.height() > 0:
+                centre = rect.center()
+                self.click_at = ((pos.x() - centre.x()) / (rect.width() + self.gap),
+                                 (pos.y() - centre.y()) / (rect.height() + self.gap))
+
     def _swipe_path(self, trail: list) -> list[tuple[float, float]]:
         """A trail in key units, the same space the decoder's key centres live in."""
         return [(p.x() / self._unit, self._in_rows(p.y())) for p in trail]
@@ -1242,8 +1281,9 @@ class KeyGrid(QWidget):
         self._hold_fired = True
         self.update()
         if key.hold_value:
+            self._hold_count = 1
             self.activated.emit(replace(key, value=key.hold_value), False)
-            self._repeat.start(HOLD_REPEAT_MS)
+            self._repeat.start(hold_wait(1))
             return
         if key.kind == "mod":
             self.activated.emit(replace(key, kind="mod_lock"), False)
@@ -1288,6 +1328,8 @@ class KeyGrid(QWidget):
             return
         key = self._pressed
         if key.hold_value:   # held: the hold value again, at its own pace
+            self._hold_count += 1
+            self._repeat.setInterval(hold_wait(self._hold_count))
             self.activated.emit(replace(key, value=key.hold_value), False)
             return
         self._repeat.setInterval(REPEAT_INTERVAL_MS)
@@ -1388,8 +1430,15 @@ class KeyGrid(QWidget):
         # with auto-click a tooltip would cover the progress bar; not while paused, nor on the pause key,
         # whose look alone does not say what it is
         quiet = self.dwell_ms and not self.dwell_paused and self._hover is not None and self._hover.id != AUTOCLICK_KEY
-        if self._hover is not None and self._hover.tip and self._pressed is None and not quiet:
+        if self._hover is not None and self._tip_of(self._hover) and self._pressed is None and not quiet:
             self._tip.start(TIP_DELAY_MS)
+
+    def _tip_of(self, key: Key) -> str:
+        """The tooltip of a key: its own, or with Fn the whole name of the macro a letter runs (the key
+        has room for a few words only)."""
+        if self.macro_keys is not None and key.kind == "char" and key.value in self.macro_keys:
+            return self.macro_keys[key.value]
+        return key.tip
 
     # --- auto-click ---------------------------------------------------------
 
@@ -1460,6 +1509,7 @@ class KeyGrid(QWidget):
         self._update_keys(key)
         lock = key.kind == "mod" and self._dwell_count == 2
         sent = key
+        self._note_click(key, self._cursor_here())
         if key.id == "back" and self._dwell_count > 1:   # resting on Backspace: characters or words, as chosen
             sent = replace(key, value="back_word" if self.dwell_back_words else "back")
         self.activated.emit(replace(key, kind="lock") if lock else sent, False)
@@ -1582,11 +1632,15 @@ class KeyGrid(QWidget):
 
     def _ster_repaint(self) -> None:
         veiled = self._ster_veiled()
+        if self.ster_overlay is not None:
+            self.ster_overlay.update()
         if veiled != self._ster_veil_shown:   # the veil comes or goes over every key
             self._ster_veil_shown = veiled
             self._ster_area = self._ster_overlay_rect()
             self.update()
-            self.see_through.emit(veiled)
+            # only scrolling needs the window behind it seen; moving the caret keeps the keyboard as it is
+            # (the user types on right after, 2026-12-11)
+            self.see_through.emit(veiled and self.ster_scroll)
             return
         area = self._ster_overlay_rect()
         self.update(area.united(self._ster_area).toAlignedRect())
@@ -1598,8 +1652,9 @@ class KeyGrid(QWidget):
         reach = self.ster_zones[2] * self._unit + 4
         c = self._ster_from
         rings = QRectF(c.x() - reach, c.y() - reach - self._unit * 0.6, 2 * reach, 2 * reach + self._unit * 0.6)
-        dot = QRectF(self._ster_at.x() - 8, self._ster_at.y() - 8, 16, 16)
-        hud = self._hud_rect().adjusted(-60, -self._unit * 0.6 - 8, 60, 8)   # the pill above it too
+        dot = QRectF(self._ster_at.x() - 10, self._ster_at.y() - 10, 20, 20)
+        # the pill above it and the shadow under it too
+        hud = self._hud_rect().adjusted(-70, -self._unit * 0.7 - 14, 70, 14)
         return rings.united(dot).united(hud)
 
     def _ster_home(self) -> QPointF:
@@ -1608,22 +1663,48 @@ class KeyGrid(QWidget):
         rect = self.key_rect(self._ster_key.id) if self._ster_key is not None else None
         return rect.center() if rect is not None else (self._ster_from or QPointF())
 
+    def _hud_room(self) -> QRectF:
+        """Where the indicator may be drawn, in this grid's coordinates: the whole window when it has an
+        overlay (ster_overlay), else the grid itself."""
+        overlay = self.ster_overlay
+        if overlay is None:
+            return QRectF(self.rect())
+        at = overlay.mapFromGlobal(self.mapToGlobal(QPoint(0, 0)))   # a sibling: mapTo needs a parent
+        return QRectF(overlay.rect()).translated(-at.x(), -at.y())
+
+    def _hud_scale(self) -> float:
+        """How much larger than STER_CELL / STER_HUD_RADIUS the indicator is drawn: up to STER_HUD_SCALE,
+        as far as the room above the knob allows (a small window keeps it at 1)."""
+        unit, room = self._unit, self._hud_room()
+        if self.ster_scroll:
+            width = height = 2 * STER_HUD_RADIUS * unit
+        else:
+            width, height = 7.4 * STER_CELL * unit, 5.4 * STER_CELL * unit
+        pill = unit * 0.3 + 24   # the label above it
+        above = self._ster_home().y() - unit * 0.55 - pill - room.top() - 4
+        return max(1.0, min(STER_HUD_SCALE, above / height, (room.width() - 8) / width))
+
+    def _hud_x(self, width: float) -> float:
+        """The indicator's middle: over the knob, moved in so that all of it stays in the room."""
+        room, x = self._hud_room(), self._ster_home().x()
+        return min(max(x, room.left() + width / 2 + 4), room.right() - width / 2 - 4)
+
     def _hud_rect(self) -> QRectF:
-        """Where the disc (scrolling) or the cross (text) goes: above the knob, inside the keys."""
+        """Where the disc (scrolling) or the cross (text) goes: above the knob."""
         if self.ster_scroll:
             centre, radius = self._scroll_hud()
             return QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius)
-        cell = self._unit * STER_CELL
-        c = self._ster_home()
+        cell = self._unit * STER_CELL * self._hud_scale()
         width, height = 7.4 * cell, 5.4 * cell
-        return QRectF(c.x() - width / 2, c.y() - self._unit * 0.55 - height, width, height)
+        bottom = self._ster_home().y() - self._unit * 0.55
+        return QRectF(self._hud_x(width) - width / 2, bottom - height, width, height)
 
     def _scroll_hud(self) -> tuple[QPointF, float]:
-        """Centre and radius of the scrolling disc: above the knob, whole inside the keys (Ster is in the
-        bottom row: arrows around the knob itself lost the one pointing down)."""
-        radius = self._unit * STER_HUD_RADIUS
+        """Centre and radius of the scrolling disc: above the knob (Ster is in the bottom row: arrows
+        around the knob itself lost the one pointing down)."""
+        radius = self._unit * STER_HUD_RADIUS * self._hud_scale()
         c = self._ster_home()
-        return QPointF(c.x(), c.y() - self._unit * 0.55 - radius), radius
+        return QPointF(self._hud_x(2 * radius), c.y() - self._unit * 0.55 - radius), radius
 
     def _paint_ster(self, p: QPainter) -> None:
         """Text: the rings of the zones around where steering began. Scrolling: a disc above the knob
@@ -1638,23 +1719,24 @@ class KeyGrid(QWidget):
             centre, radius = self._scroll_hud()
             self._paint_scroll_hud(p, centre, radius, dx, dy, distance >= dead)
             label = label or "Przewijanie"
-            top = centre.y() - radius
+            top, mid = centre.y() - radius, centre.x()
         else:
             hud = self._hud_rect()
             self._paint_text_hud(p, hud, dx, dy)
             label = label or "Kursor"
-            top = hud.top()
-        p.setPen(Qt.PenStyle.NoPen)
+            top, mid = hud.top(), hud.center().x()
+        p.setPen(QPen(QColor(*t.tint), 2))   # where the cursor is: an accent dot, ringed off the keys
         p.setBrush(t.accent)
-        p.drawEllipse(self._ster_at, 4.5, 4.5)
+        p.drawEllipse(self._ster_at, 6.0, 6.0)
+        p.setPen(Qt.PenStyle.NoPen)
         if label:   # in a pill above the dead zone, or above the disc
             font = text_font()
-            font.setPixelSize(max(9, round(unit * 0.2)))
-            font.setWeight(QFont.Weight.DemiBold)
+            font.setPixelSize(max(11, round(unit * 0.3)))
+            font.setWeight(QFont.Weight.Bold)
             p.setFont(font)
-            width = QFontMetricsF(font).horizontalAdvance(label) + 14
-            height = font.pixelSize() + 8
-            pill = QRectF(self._ster_home().x() - width / 2, top - height - 6, width, height)
+            width = QFontMetricsF(font).horizontalAdvance(label) + 20
+            height = font.pixelSize() + 10
+            pill = QRectF(mid - width / 2, top - height - 6, width, height)
             p.setBrush(t.accent)
             p.drawRoundedRect(pill, height / 2, height / 2)
             p.setPen(t.accent_text)
@@ -1666,16 +1748,17 @@ class KeyGrid(QWidget):
         chevron at a bar), up and down lines and pages; what the offset moves now is lit. Rings of zones
         around the knob said little (2026-12-10)."""
         t = self.theme
-        cell = self._unit * STER_CELL
+        scale = self._hud_scale()
+        cell = self._unit * STER_CELL * scale
+        line = scale ** 0.6   # strokes grow less than the shape
         c = hud.center()
         arm = cell * 1.4
         cross = QPainterPath()
+        cross.setFillRule(Qt.FillRule.WindingFill)   # the arms' overlap is filled, not a hole in the middle
         cross.addRoundedRect(QRectF(hud.left(), c.y() - arm / 2, hud.width(), arm), arm / 2, arm / 2)
         cross.addRoundedRect(QRectF(c.x() - arm / 2, hud.top(), arm, hud.height()), arm / 2, arm / 2)
         cross = cross.simplified()
-        p.setPen(QPen(t.accent, 2))
-        p.setBrush(QColor(*t.tint))
-        p.drawPath(cross)
+        self._paint_hud_plate(p, cross, line)
         dead, near, far = self.ster_zones
         horizontal = self.ster_axis == "x" if self.ster_axis else abs(dx) >= abs(dy)
         d = abs(dx) if horizontal else abs(dy)
@@ -1694,16 +1777,39 @@ class KeyGrid(QWidget):
         for (ux, uy), slot in marks:
             on = lit == ((ux, uy), slot)
             at = QPointF(c.x() + ux * slot * cell, c.y() + uy * slot * cell)
-            if on:   # in an accent circle, as the way it scrolls is lit
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(t.accent)
-                p.drawEllipse(at, cell * 0.48, cell * 0.48)
+            if on:   # in an accent circle with a halo, as the way it scrolls is lit
+                self._paint_lit(p, at, cell * 0.56)
                 color = QColor(t.accent_text)
             else:
                 color = QColor(t.text)
-                color.setAlphaF(0.8)
             kind = "bar" if slot == 3 else "double" if slot == 2 else "single"
-            self._paint_chevron(p, at, ux, uy, cell * 0.36, kind, color, 2.4)
+            self._paint_chevron(p, at, ux, uy, cell * (0.4 if on else 0.36), kind, color,
+                                (3.0 if on else 2.6) * line)
+
+    def _paint_hud_plate(self, p: QPainter, shape: QPainterPath, line: float = 1.0) -> None:
+        """The cross or the disc: in the window's colour over a soft shadow, with a thick accent rim, so it
+        stands off the keys under it (a thin rim on the keys' own colour was hard to see, 2026-12-11)."""
+        t = self.theme
+        p.setPen(Qt.PenStyle.NoPen)
+        below = QTransform.fromTranslate(0, 2)
+        for grow, alpha in ((7.0, 0.07), (4.0, 0.10), (2.0, 0.16)):
+            stroker = QPainterPathStroker()
+            stroker.setWidth(2 * grow)
+            p.setBrush(QColor(0, 0, 0, round(alpha * 255)))
+            p.drawPath(below.map(stroker.createStroke(shape).united(shape)))
+        p.setPen(QPen(t.accent, 3.2 * line))
+        p.setBrush(QColor(*t.tint))
+        p.drawPath(shape)
+
+    def _paint_lit(self, p: QPainter, at: QPointF, radius: float) -> None:
+        """The lit step or arrow: an accent circle in a faint accent halo."""
+        halo = QColor(self.theme.accent)
+        halo.setAlphaF(0.3)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(at, radius * 1.3, radius * 1.3)
+        p.setBrush(self.theme.accent)
+        p.drawEllipse(at, radius, radius)
 
     @staticmethod
     def _paint_chevron(p: QPainter, at: QPointF, ux: int, uy: int, size: float, kind: str, color: QColor,
@@ -1732,16 +1838,22 @@ class KeyGrid(QWidget):
         """A disc in the window's colour with an accent rim and four arrows; the way it scrolls now is lit
         (rings of zones said nothing about scrolling, 2026-12-10); the pill says how fast."""
         t = self.theme
-        p.setPen(QPen(t.accent, 2))
-        p.setBrush(QColor(*t.tint))
-        p.drawEllipse(c, radius, radius)
+        disc = QPainterPath()
+        disc.addEllipse(c, radius, radius)
+        self._paint_hud_plate(p, disc, self._hud_scale() ** 0.6)
         at, size = radius * 0.34, radius * 0.4
         horizontal = self.ster_axis == "x" if self.ster_axis else abs(dx) > abs(dy)
         lit = ((-1, 0) if dx < 0 else (1, 0)) if horizontal else ((0, -1) if dy < 0 else (0, 1))
         p.setPen(Qt.PenStyle.NoPen)
         for ux, uy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
             on = out and (ux, uy) == lit   # the way it scrolls: larger, in the accent; the others plainly visible
-            length = size * (1.2 if on else 1.0)
+            length = size * (1.35 if on else 1.0)
+            if on:   # a halo behind it
+                halo = QColor(t.accent)
+                halo.setAlphaF(0.25)
+                p.setBrush(halo)
+                p.drawEllipse(QPointF(c.x() + ux * (at + length * 0.45), c.y() + uy * (at + length * 0.45)),
+                              length * 0.75, length * 0.75)
             tip = QPointF(c.x() + ux * (at + length), c.y() + uy * (at + length))
             base = QPointF(c.x() + ux * at, c.y() + uy * at)
             side = QPointF(-uy * length * 0.6, ux * length * 0.6)
@@ -1750,37 +1862,38 @@ class KeyGrid(QWidget):
             arrow.lineTo(base + side)
             arrow.lineTo(base - side)
             arrow.closeSubpath()
-            color = QColor(t.accent) if on else QColor(t.text)
-            if not on:
-                color.setAlphaF(0.8)
-            p.setBrush(color)
+            p.setBrush(QColor(t.accent) if on else QColor(t.text))
             p.drawPath(arrow)
 
 
     def _paint_ster_key(self, p: QPainter, rect: QRectF, key: Key) -> None:
-        """Design B: an accent knob with a darker rim at its bottom and a faint halo, filling the key (no
-        word: the user did not want one, 2026-12-10); while it steers the knob leans the way it steers."""
+        """An accent knob with a darker rim at its bottom, squares leaving it in four directions as in the
+        keys' icons (no word: the user did not want one, 2026-12-10); while it steers the knob leans the way
+        it steers."""
         t = self.theme
         h = rect.height()
-        r = max(4.0, min(h * 0.24, rect.width() * 0.3))
+        unit = min(h * 0.68, rect.width() * 0.8) / 24   # the icon's box of 24 units
+        r = 5.2 * unit
         centre = rect.center()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(t.accent)
+        for away, half in STER_SQUARES:
+            away, half = away * unit, half * unit
+            for dx, dy in ((away, 0), (-away, 0), (0, away), (0, -away)):
+                p.drawRoundedRect(QRectF(centre.x() + dx - half, centre.y() + dy - half, 2 * half, 2 * half),
+                                  half * 0.4, half * 0.4)
         if key is self._ster_key and self._ster_from is not None:
             dx, dy = self._ster_offset()
             distance = (dx * dx + dy * dy) ** 0.5
             if distance > 1e-6:
                 lean = min(1.0, distance / self.ster_zones[2]) * h * 0.1
                 centre += QPointF(dx / distance * lean, dy / distance * lean)
-        halo = QColor(t.accent)
-        halo.setAlphaF(0.18)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(halo)
-        p.drawEllipse(centre, r + h * 0.05, r + h * 0.05)
         p.setBrush(QColor(t.accent).darker(260))
         p.drawEllipse(centre, r, r)
         knob = QPainterPath()
         knob.addEllipse(centre, r, r)
         top = QPainterPath()
-        top.addEllipse(centre - QPointF(0, h * 0.05), r, r)
+        top.addEllipse(centre - QPointF(0, r * 0.2), r, r)
         p.setBrush(t.accent)
         p.drawPath(knob.intersected(top))
 
@@ -1837,6 +1950,7 @@ class KeyGrid(QWidget):
         far = max(abs(q.x() - first.x()) + abs(q.y() - first.y()) for q in path) > self._unit * SWIPE_START_UNITS
         self._dwell_spent = self._hover.id if self._hover is not None else ""   # no new rest on the last key
         if not far:   # no further than the first letter: that letter alone (w, z, i)
+            self._note_click(start_key, first)
             self.activated.emit(start_key, False)
             return
         self.swipe_times = None
@@ -1920,11 +2034,12 @@ class KeyGrid(QWidget):
 
     def _show_tip(self) -> None:
         key = self._hover
-        if key is None or not key.tip or self._pressed is not None:
+        tip = self._tip_of(key) if key is not None else ""
+        if not tip or self._pressed is not None:
             return
         rect = self.key_rect(key.id).toAlignedRect()
         rect.moveTopLeft(self.mapToGlobal(rect.topLeft()))
-        show_tip(self.theme, key.tip, rect, bool(getattr(self.window(), "capture_hidden", False)))
+        show_tip(self.theme, tip, rect, bool(getattr(self.window(), "capture_hidden", False)))
 
     def hideEvent(self, event) -> None:
         self._ster_end()
@@ -1998,7 +2113,8 @@ class KeyGrid(QWidget):
             for rect, key in self._cells:
                 if key is self._ster_key:
                     self._paint_key(p, rect, key, fonts, hover=True, pressed=key is self._pressed)
-            self._paint_ster(p)
+            if self.ster_overlay is None:
+                self._paint_ster(p)
         if self._popup is not None:
             _, options, cells = self._popup
             text_font.setPixelSize(round(size))
@@ -2812,7 +2928,8 @@ class KeyGrid(QWidget):
 
     def _paint_macro(self, p: QPainter, rect: QRectF, key: Key, size: float, text_font: QFont) -> None:
         """A macro of the Fn panel: its key as an accent badge on the left, its name after it in the
-        text colour, as large as the button allows; a name too long ends in an ellipsis, never shrinks."""
+        text colour, the same size on every button; a name too long ends in an ellipsis (shrinking it
+        made the buttons differ, 2026-12-11), its tooltip has it whole."""
         t = self.theme
         letter, _, name = key.label.partition(MACRO_SEPARATOR)
         side = min(rect.height() * 0.6, rect.width() * 0.3)
@@ -2830,9 +2947,6 @@ class KeyGrid(QWidget):
         text_font.setWeight(QFont.Weight.Medium)
         px = min(size * MACRO_TEXT, rect.height() * 0.42)
         text_font.setPixelSize(max(7, round(px)))
-        width = QFontMetricsF(text_font).horizontalAdvance(name)
-        if width > body.width() > 0:   # a little smaller first, then the ellipsis
-            text_font.setPixelSize(max(7, round(px * max(0.8, body.width() / width))))
         p.setFont(text_font)
         p.setPen(t.text)
         shown = QFontMetricsF(text_font).elidedText(name, Qt.TextElideMode.ElideRight, body.width())

@@ -23,7 +23,7 @@ APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
 BASE_SIZE = (860, 300)
 
 # Rows of the shortcut panel. keys: key names joined with "+"; text: what the button does, shown in
-# its tooltip (and on the button when it has no icon); icon: name of a file in ui/icons (Lucide), or a
+# its tooltip (and on the button when it has no icon); icon: name of a file in ui/icons/panel (Phosphor), or a
 # code point of Segoe Fluent Icons such as E7A7. Each row fills the panel, its buttons equally wide.
 SHORTCUTS = [
     [{"icon": "undo-2", "text": "Cofnij", "keys": "ctrl+z"}, {"icon": "redo-2", "text": "Ponów", "keys": "ctrl+y"},
@@ -84,13 +84,15 @@ DEFAULTS: dict[str, Any] = {
                "hold_digits": True,        # without that row: a hold on q-p offers their digits
                "smileys": "emoji",         # the set the smiley key opens first: emoji | emoticons (text, :-))
                # Ster (engine/ster.py): the knob key by the space bar that moves the caret or scrolls;
-               # ster_sensitivity: above 1 the rings of its zones are drawn closer to the centre
-               "ster": True, "ster_sensitivity": 1.0},
+               # ster_text_speed, ster_scroll_speed: how fast it moves the caret and scrolls (1 = engine/ster.py's rates)
+               "ster": True, "ster_text_speed": 1.0, "ster_scroll_speed": 1.0},
     # learn: record new words in the personal dictionary; emoji: emoji for the typed word in the bar (serce: ❤️)
     # no_space_before: characters that take the automatic space after a swiped or picked word away (test/)
     # double_space_period: a second Space right after a word gives ". " (as on phones)
+    # spell_swipes: after a swipe no dictionary word fits, the bar also offers its letters (engine/spell.py)
     "prediction": {"autocorrect": True, "auto_space": True, "auto_capitalize": True, "next_word": True,
-                   "learn": True, "emoji": True, "no_space_before": "/)]}", "double_space_period": True},
+                   "learn": True, "emoji": True, "no_space_before": "/)]}", "double_space_period": True,
+                   "spell_swipes": True},
     # place: where actions for text selected in another program show up: bar (the suggestion bar),
     # bubble (a small window above the selection) or off; clipboard_preview: "Wklej: ..." in the bar
     # for a while after a copy and after entering a text field
@@ -169,7 +171,8 @@ RANGES: dict[str, tuple[float, float]] = {
     "appearance.opacity": (0.2, 1.0), "appearance.idle_opacity": (0.25, 1.0), "appearance.font_scale": (0.7, 1.5),
     "appearance.key_gap": (1, 14), "typing.hold_ms": (150, 1000), "accessibility.dwell_ms": (300, 2000),
     "diver.delay_ms": (0, 3000), "diver.unseen_ms": (1000, 8000), "diver.return_ms": (0, 1000), "diver.icon_size": (32, 128),
-    "diver.icon_opacity": (0.3, 1.0), "typing.ster_sensitivity": (0.5, 2.0),
+    "diver.icon_opacity": (0.3, 1.0), "typing.ster_text_speed": (0.25, 2.0),
+    "typing.ster_scroll_speed": (0.25, 2.0),
 }
 CHOICES: dict[str, tuple[str, ...]] = {
     "appearance.theme": ("graphite", "midnight", "forest", "sand", "mist", "system", "light", "dark", "contrast"),
@@ -188,7 +191,8 @@ def fits(key: str, value: Any) -> bool:
 
 
 # Options removed in later versions, dropped from a loaded file
-REMOVED = ("typing.space_gestures",)   # the space bar's drags (Backspace, Enter), removed 2026-12-07
+REMOVED = ("typing.space_gestures",      # the space bar's drags (Backspace, Enter), removed 2026-12-07
+           "typing.ster_sensitivity")    # Ster's zone size, 2026-12-11: two speeds instead
 
 
 def _sanitize(data: dict) -> None:

@@ -12,6 +12,8 @@ from math import log10
 import numpy as np
 
 from .lexicon import Lexicon, load_cached, save_cached
+from .spell import LetterModel
+from .spell import spell as spell_letters
 from .textutil import _ROWS, fold
 
 POINTS = 24             # every path is resampled to this many equidistant points
@@ -33,6 +35,19 @@ COARSE_KEEP = 3000      # candidates that go on to the full comparison
 # from 88.6% to 91.4% right (2026-12-04, weights 0.1 to 0.2 alike)
 NET_WEIGHT = 0.15
 NET_WORDS = 25
+# A reading without a dictionary (engine/spell.py) is offered when the network finds it this much likelier
+# (-log) than the best word. On the user's swipes, simulating a missing word (2026-12-11): at 4 it came up
+# on 19% of ordinary swipes and gave the right word for 31% of missing ones; at 0, 26% and 44%; at 8, 10% and 17%.
+SPELL_GAP = 2.0
+SPELL_MIN_KEYS = 3
+# A swipe this slow (key widths a second) asks for its letters: the user slows down for a word the dictionary
+# lacks. Recorded swipes went 13.4 at the median, 1.4% under 6 (2026-12-11). Timing did not help the decoder
+# itself: weighting slow stretches or pulling pauses to keys left the readings as they were or worse.
+SLOW_SWIPE = 6.0
+# In a slow swipe the pauses pull the letter reading towards their keys (_pull_pauses): asked by the user,
+# who stops on the letters of such a word; measured neutral on ordinary swipes.
+SPELL_PAUSE = 1.5
+SPELL_PULL = 0.5
 # How far the best reading leads the second (score units, after the network) for a swipe to count as sure.
 # On 2298 recorded gestures (2026-12-05) 58% were sure and only 3.8% of those misread, against 33% of the rest:
 # the bar offers fewer other readings after a sure swipe.
@@ -100,6 +115,15 @@ def _fit(templates: np.ndarray, gesture: np.ndarray) -> np.ndarray:
     diff = templates - gesture[None]
     dist = np.hypot(diff[:, :, 0], diff[:, :, 1])
     return dist.mean(axis=1) + END_WEIGHT * (dist[:, 0] + dist[:, -1]) / 2
+
+
+def _slow(points, times: list[float] | None) -> bool:
+    """The swipe went slower than SLOW_SWIPE key widths a second."""
+    if not times or len(points) < 2 or times[-1] <= times[0]:
+        return False
+    path = np.asarray(points, dtype=np.float64)
+    length = float(np.hypot(*np.diff(path, axis=0).T).sum())
+    return length / (times[-1] - times[0]) < SLOW_SWIPE
 
 
 def _resample(paths: np.ndarray, n: int) -> np.ndarray:
@@ -266,6 +290,9 @@ class SwipeDecoder:
         self.predictor = predictor
         self.net = net
         self.hand = hand
+        self.spelled = ""   # after read(spell=True): letters the dictionaries have no word for, or ""
+        self._last: tuple | None = None   # (points, readings, network chances, times if slow) of the last read()
+        self._letter_models: dict[str, LetterModel | None] = {}   # language -> its letter model, read on first use
         self.sigma, self.end_radius = sigma, end_radius
         self.name = name
         self._attr = f"_swipe_index_{name}"   # where the index is kept on a lexicon
@@ -307,24 +334,109 @@ class SwipeDecoder:
         forms: see read()."""
         return self.read(points, k, context, forms)[0]
 
-    def read(self, points, k: int = 5, context: str | None = None, forms: int = 0) -> tuple[list[str], float]:
+    def read(self, points, k: int = 5, context: str | None = None, forms: int = 0,
+             spell: bool = False, times: list[float] | None = None) -> tuple[list[str], float]:
         """decode(), and how far the best reading leads the second (inf when it has no rival, 0 for no swipe):
         at SURE_MARGIN or more it is seldom wrong.
 
         forms: up to this many other forms of the best word are appended when they are not
         among the k readings already, so the bar can always offer them. These are the likeliest
         forms, whatever their fit: those that fit the path have had their chance among the k.
+        spell: also read the letters without a dictionary (self.spelled, see engine/spell.py).
+        times: when each point was drawn, in seconds; a slow swipe (SLOW_SWIPE) has its letters offered
+        whenever they differ from the readings.
         """
+        self.spelled = ""
+        found, margin, chances = self._read(points, k, context, forms)
+        slow = _slow(points, times)
+        # a sure reading gets no spelling unless slow: on the user's swipes that halved the needless ones, no hit lost
+        self._last = ((points, found, chances, times if slow else None)
+                      if found and (margin < SURE_MARGIN or slow) else None)
+        if spell:
+            self.spelled = self.spell_last()
+        return found, margin
+
+    def spell_last(self) -> str:
+        """The letters of the last read() swipe without a dictionary (engine/spell.py), when no word of
+        its readings fits them; "" otherwise. About 2 ms: the keyboard runs it after the word is typed."""
+        last, self._last = self._last, None
+        return self._spell(*last) if last else ""
+
+    def _letter_model(self) -> "LetterModel | None":
+        lang = "en" if self.predictor.mode == "en" else "pl"
+        if lang not in self._letter_models:
+            self._letter_models[lang] = LetterModel.load(lang)
+        return self._letter_models[lang]
+
+    def _spell(self, points, found: list[str], chances: np.ndarray | None, slow_times: list[float] | None = None) -> str:
+        """The letters the network reads, kept to likely letter sequences, when they fit the path clearly
+        better (SPELL_GAP; after a slow swipe just better) than the best word and are no word of the
+        dictionaries; else "". slow_times: the times of a slow swipe, whose pauses pull towards their keys."""
+        if self.net is None or self._fields is not None or self.predictor.coding:
+            return ""
+        model = self._letter_model()
+        if model is None:
+            return ""
+        if chances is None:
+            path = np.asarray(points, dtype=np.float32)
+            if self.hand is not None:
+                path = self.hand.correct(path)
+            chances = self.net.letters(_resample(path[None], self.net.points)[0])
+        slow = slow_times is not None
+        if slow:
+            chances = self._pull_pauses(chances, points, slow_times)
+        readings = spell_letters(chances, model)
+        if not readings or len(readings[0]) < SPELL_MIN_KEYS:
+            return ""
+        reading = readings[0]
+        if reading in {self._stops(w) for w in found}:
+            return ""
+        best, spelled = self.net.costs(chances, [self._stops(found[0]), reading])
+        if best - spelled <= (0.0 if slow else SPELL_GAP):
+            return ""
+        if any(self.predictor.in_languages(w) for w in (reading, reading.capitalize())):
+            return ""   # a dictionary word: the decoder has had its chance at it
+        return reading
+
+    def _pull_pauses(self, chances: np.ndarray, points, times: list[float]) -> np.ndarray:
+        """Network chances with each pause of the swipe (where it lingered SPELL_PAUSE times longer than on
+        average) pulled by SPELL_PULL towards the key under it. The user's choice, against the measurement:
+        on ordinary recorded swipes it changed nothing (51% exact either way, 2026-12-11)."""
+        path = np.asarray(points, dtype=np.float64)
+        when = np.asarray(times, dtype=np.float64)
+        if len(when) != len(path) or len(path) < 2:
+            return chances
+        along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+        along, first = np.unique(along, return_index=True)   # a point repeated in place: its first time
+        when, path = when[first], path[first]
+        if len(along) < 2:
+            return chances
+        frames = len(chances)   # the network reads equidistant points of the path
+        grid = np.linspace(0.0, along[-1], frames)
+        half = along[-1] / (frames - 1) / 2
+        dwell = np.interp(grid + half, along, when) - np.interp(grid - half, along, when)
+        at = np.stack([np.interp(grid, along, path[:, 0]), np.interp(grid, along, path[:, 1])], axis=1)
+        peak = dwell > SPELL_PAUSE * dwell.mean()
+        peak[1:] &= dwell[1:] >= dwell[:-1]
+        peak[:-1] &= dwell[:-1] >= dwell[1:]
+        pulled = chances.copy()
+        for i in np.flatnonzero(peak):
+            key = int(np.argmin(np.hypot(*(self.centers - at[i]).T)))
+            pulled[i] *= 1.0 - SPELL_PULL
+            pulled[i, 1 + key] += SPELL_PULL
+        return pulled
+
+    def _read(self, points, k: int, context: str | None, forms: int) -> tuple[list[str], float, np.ndarray | None]:
         path = np.asarray(points, dtype=np.float32)
         if path.ndim != 2 or len(path) < 2:
-            return [], 0.0
+            return [], 0.0, None
         if self.hand is not None:
             path = self.hand.correct(path)
         gesture = _resample(path[None], POINTS)[0]
         outline = _resample(path[None], COARSE_POINTS)[0]
         length = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
         if length < MIN_LENGTH:
-            return [], 0.0
+            return [], 0.0, None
         firsts = np.flatnonzero(np.linalg.norm(self.centers - gesture[0], axis=1) < self.end_radius)
         lasts = np.flatnonzero(np.linalg.norm(self.centers - gesture[-1], axis=1) < self.end_radius)
         scores: dict[str, float] = {}
@@ -370,7 +482,7 @@ class SwipeDecoder:
                     if score > scores.get(word, float("-inf")):
                         scores[word] = score
         if not scores:
-            return [], 0.0
+            return [], 0.0, None
         chances = None
         if self.net is not None and len(scores) > 1:
             chances = self.net.letters(_resample(path[None], self.net.points)[0])
@@ -390,7 +502,7 @@ class SwipeDecoder:
         scores.update({word: score for word, (score, _) in related.items()})
         found = [first] + sorted(scores, key=lambda w: (-scores[w], w))[:k - 1]
         extra = [w for w in sorted(related, key=lambda w: (-related[w][1], w)) if w not in found]
-        return found + extra[:forms], margin
+        return found + extra[:forms], margin, chances
 
     def _stops(self, word: str) -> str:
         """The keys a swipe of the word visits, as the letters that code them (a T9 field is one letter)."""

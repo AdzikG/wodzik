@@ -8,7 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
-from wodzik.ui.keygrid import KeyGrid, word_count
+from wodzik.ui.keygrid import HOLD_FASTEST_MS, HOLD_REPEAT_MS, KeyGrid, word_count
 from wodzik.ui.layouts import key_rows
 from wodzik.ui.theme import build_theme
 
@@ -38,6 +38,18 @@ def drag(grid, dx, dy=0.0):
     grid.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.NoButton))
 
 
+def test_a_click_tells_where_in_its_key_it_fell(grid):
+    grid, _ = grid
+    grid.set_rows(key_rows("letters", polish=True, t9=True))
+    grid.grab()
+    rect = grid.key_rect("t9:5")
+    grid.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, QPointF(rect.center().x(), rect.bottom() - 1)))
+    x, y = grid.click_at
+    assert abs(x) < 0.02 and 0.4 < y <= 0.5
+    grid.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, grid.key_rect("space").center()))
+    assert grid.click_at is None
+
+
 def test_hold_on_shift_locks_it(grid):
     grid, _ = grid
     kinds = []
@@ -49,6 +61,33 @@ def test_hold_on_shift_locks_it(grid):
     grid._on_hold()
     grid.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, at, Qt.MouseButton.NoButton))
     assert kinds == ["mod_lock"]                       # the release adds no click
+
+
+def test_held_backspace_deletes_words_faster_and_faster(grid):
+    grid, _ = grid
+    grid.set_rows(key_rows("letters", polish=True, word_backspace=True))
+    grid.grab()
+    values = []
+    grid.activated.connect(lambda key, right: values.append(key.value))
+    at = grid.key_rect("back").center()
+
+    def hold(words):
+        grid.mouseMoveEvent(mouse(QEvent.Type.MouseMove, at, Qt.MouseButton.NoButton))
+        grid.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, at))
+        grid._on_hold()
+        waits = [grid._repeat.interval()]
+        for _ in range(words - 1):
+            grid._on_repeat()
+            waits.append(grid._repeat.interval())
+        grid.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, at, Qt.MouseButton.NoButton))
+        assert not grid._repeat.isActive()
+        return waits
+
+    waits = hold(15)
+    assert values == ["back_word"] * 15
+    assert waits[:4] == [HOLD_REPEAT_MS] * 4 and waits[4] < HOLD_REPEAT_MS
+    assert waits == sorted(waits, reverse=True) and waits[-1] == HOLD_FASTEST_MS
+    assert hold(1) == [HOLD_REPEAT_MS]                  # the next hold begins slowly again
 
 
 def test_a_drag_along_the_space_bar_is_a_space_not_a_gesture(grid):

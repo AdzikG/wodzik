@@ -150,13 +150,13 @@ def _bottom_row(layer: str, space: str = "", style: str = "") -> list[Key]:
     if style:   # code: git in place of voice typing, which is little use in code
         voice = _special("git", "Git", "gitpanel", "git", 1.0, tip="Polecenia git w panelu po prawej")
     else:
-        voice = _special("voice", ICON_MICROPHONE, "shortcut", "win+h", 1.0, icon=True, svg="mic")  # Windows voice typing
+        voice = _special("voice", ICON_MICROPHONE, "shortcut", "win+h", 1.0, icon=True, svg="w-mic")  # Windows voice typing
     if style:   # the current style first: it is the default of the hold
         smileys = _special("style", style, "style", "style", 1.0, hold=(style, *[s for s in STYLE_CHOICES if s != style]),
                            tip="Składanie nazwy z kilku słów; przytrzymaj, żeby zmienić styl")
     else:
         # "smileys" opens whichever set (emoji or text emoticons) was used last
-        smileys = _special("emoji", "", "layer", "letters" if layer in SMILEY_LAYERS else "smileys", 1.0, svg="smile",
+        smileys = _special("emoji", "", "layer", "letters" if layer in SMILEY_LAYERS else "smileys", 1.0, svg="w-emoji",
                            tip="Emoji")
     return [   # Ctrl in the corner, where the hand looks for it on a physical keyboard
         _special("mod:ctrl", "Ctrl", "mod", "ctrl", 1.25),
@@ -182,11 +182,11 @@ def _esc(width: float = 1.5) -> Key:
 
 
 def _backspace(width: float = 1.5) -> Key:
-    return _special("back", ICON_BACKSPACE, "key", "back", width, icon=True, svg="delete", repeat=True)
+    return _special("back", ICON_BACKSPACE, "key", "back", width, icon=True, svg="w-back", repeat=True)
 
 
 def _enter(width: float = 2.0) -> Key:
-    return _special("enter", ICON_ENTER, "key", "enter", width, icon=True, svg="corner-down-left")
+    return _special("enter", ICON_ENTER, "key", "enter", width, icon=True, svg="w-enter")
 
 
 def _top_row(chars: list[Key]) -> list[Key]:
@@ -226,12 +226,12 @@ def _t9_rows(polish: bool = False, space: str = "") -> list[list[Key]]:
     bottom = _t9_bottom("letters", space)
     return [
         [side("esc", "Esc", "key", "esc"), marks, field("2"), field("3"),
-                                                      side("back", ICON_BACKSPACE, "key", "back", icon=True, svg="delete", repeat=True)],
+                                                      side("back", ICON_BACKSPACE, "key", "back", icon=True, svg="w-back", repeat=True)],
         [side("tab", "Tab", "key", "tab"), field("4"), field("5"), field("6"),
-         side("enter", ICON_ENTER, "key", "enter", icon=True, svg="corner-down-left")],
+         side("enter", ICON_ENTER, "key", "enter", icon=True, svg="w-enter")],
         # "abc" switches between words worked out by the dictionary and plain multi-tap (abc abc abc -> c);
         # it is lit while multi-tap is on
-        [side("shift", ICON_SHIFT, "mod", "shift", icon=True, svg="arrow-big-up"), field("7"), field("8"), field("9"),
+        [side("shift", ICON_SHIFT, "mod", "shift", icon=True, svg="w-shift"), field("7"), field("8"), field("9"),
          side("multitap", "abc", "tool", "multitap")],
         bottom,
     ]
@@ -245,13 +245,13 @@ def _t9_bottom(layer: str, space: str = "") -> list[Key]:
         _special("mod:win", "Win", "mod", "win", 0.9),
         _special("layer", SYMBOLS_LABEL if letters else "ABC", "layer", "sym1" if letters else "letters", 0.9,
                  hold=QUICK_SYMBOLS if letters else ()),
-        _special("emoji", "", "layer", "letters" if layer in SMILEY_LAYERS else "smileys", 0.9, svg="smile",
+        _special("emoji", "", "layer", "letters" if layer in SMILEY_LAYERS else "smileys", 0.9, svg="w-emoji",
                  tip="Emoji"),
         # exactly under the middle column of fields; on the letters 0 as on a phone: right click, hold or Alt
         Key("space", space, "key", "space", T9_FIELD, alt="0" if letters else ""),
         _special("mod:alt", "Alt", "mod", "alt", 0.9),
         _special("mod:fn", "Fn", "mod", "fn", 0.9),
-        _special("voice", ICON_MICROPHONE, "shortcut", "win+h", 0.9, icon=True, svg="mic"),
+        _special("voice", ICON_MICROPHONE, "shortcut", "win+h", 0.9, icon=True, svg="w-mic"),
         _special("del", "Del", "key", "del", 1.2, repeat=True),
     ]
     assert abs(sum(k.width for k in bottom[:4]) - (T9_SIDE + T9_FIELD)) < 1e-9  # the space starts where field 8 does
@@ -289,9 +289,9 @@ def _t9_page_rows(items: list[str], page: int, pages: int, right: Key) -> list[l
     cols = T9_PAGE_COLUMNS
     return [
         [_special("esc", "Esc", "key", "esc", T9_SIDE)] + keys[:cols]
-        + [_special("back", ICON_BACKSPACE, "key", "back", T9_SIDE, icon=True, svg="delete", repeat=True)],
+        + [_special("back", ICON_BACKSPACE, "key", "back", T9_SIDE, icon=True, svg="w-back", repeat=True)],
         [_special("tab", "Tab", "key", "tab", T9_SIDE)] + keys[cols:2 * cols]
-        + [_special("enter", ICON_ENTER, "key", "enter", T9_SIDE, icon=True, svg="corner-down-left")],
+        + [_special("enter", ICON_ENTER, "key", "enter", T9_SIDE, icon=True, svg="w-enter")],
         [page_key] + keys[2 * cols:] + [right],
     ]
 
@@ -305,9 +305,9 @@ def _t9_layer_rows(layer: str, page: int, space: str) -> list[list[Key]]:
         plus = Key("c:+", "+", "char", "+", T9_SIDE, hold=tuple("+-*/=%"))
         middle = [
             [_special("esc", "Esc", "key", "esc", T9_SIDE)] + rows[0]
-            + [_special("back", ICON_BACKSPACE, "key", "back", T9_SIDE, icon=True, svg="delete", repeat=True)],
+            + [_special("back", ICON_BACKSPACE, "key", "back", T9_SIDE, icon=True, svg="w-back", repeat=True)],
             [_special("tab", "Tab", "key", "tab", T9_SIDE)] + rows[1]
-            + [_special("enter", ICON_ENTER, "key", "enter", T9_SIDE, icon=True, svg="corner-down-left")],
+            + [_special("enter", ICON_ENTER, "key", "enter", T9_SIDE, icon=True, svg="w-enter")],
             [_special("layer2", "#+=", "layer", "sym2", T9_SIDE)] + rows[2] + [plus],
         ]
     elif layer == "sym2":
@@ -437,8 +437,8 @@ def _key_rows(layer: str, polish: bool, t9: bool = False, language: str = "", co
     if layer == "letters" and t9:
         return _t9_rows(polish, space)
     if layer == "letters":
-        left = _special("shift", ICON_SHIFT, "mod", "shift", 2.5, icon=True, svg="arrow-big-up")
-        right = _special("shift", ICON_SHIFT, "mod", "shift", 2.5, icon=True, svg="arrow-big-up")
+        left = _special("shift", ICON_SHIFT, "mod", "shift", 2.5, icon=True, svg="w-shift")
+        right = _special("shift", ICON_SHIFT, "mod", "shift", 2.5, icon=True, svg="w-shift")
         rows = [
             # no digit row: the digits are alternatives of the top letters, as on a phone
             _top_row(_chars("qwertyuiop", polish, extra="1234567890") + [_sym("-"), _sym("=")]),
@@ -625,8 +625,7 @@ def macro_rows(macros: dict[str, tuple[str, str]], recent: bool = False) -> tupl
     rows = []
     for ch, (name, text) in list(macros.items())[:MACRO_SHOWN]:
         full = macro_title(name, text)
-        rows.append([Key(f"macro:{ch}", f"{ch}{MACRO_SEPARATOR}{full[:MACRO_LABEL_CHARS]}", "macro", ch, emphasis=True,
-                         tip=full if len(full) > 24 else "")])
+        rows.append([Key(f"macro:{ch}", f"{ch}{MACRO_SEPARATOR}{full[:MACRO_LABEL_CHARS]}", "macro", ch, emphasis=True)])
     rows += [[Key(f"macro:pad{r}", "", "macro", enabled=False)] for r in range(len(rows), MACRO_SHOWN)]
     return [[head], *rows], [MACRO_HEAD] + [1.0] * MACRO_SHOWN
 
@@ -762,7 +761,7 @@ def smiley_row(favourites: list[str], recent: list[str]) -> list[list[Key]]:
 def edit_words_row(words: list[tuple[int, str]]) -> list[list[Key]]:
     """Editing a word typed earlier, first step (a tap on the text preview): the words of the line in
     reading order, a click picks one; the cross leaves."""
-    keys = [Key("edit:close", "", "edit_close", svg="x", tip="Wróć do pisania")]
+    keys = [Key("edit:close", "", "edit_close", svg="w-close", tip="Wróć do pisania")]
     keys += [Key(f"edit:word:{at}", word, "edit_word", str(at), tip="Popraw albo usuń to słowo")
              for at, word in words]
     return [keys]
@@ -770,7 +769,7 @@ def edit_words_row(words: list[tuple[int, str]]) -> list[list[Key]]:
 
 def edit_word_row(word: str, choices: list[str]) -> list[list[Key]]:
     """Second step: what `word` can become, and deleting it; the arrow goes back to the words."""
-    keys = [Key("edit:back", "", "edit_back", svg="arrow-left", tip="Inne słowo")]
+    keys = [Key("edit:back", "", "edit_back", svg="w-left", tip="Inne słowo")]
     retype = Key("edit:retype", "Wpisz od nowa", "edit_retype", special=True,
                  tip="Usuwa słowo i zostawia kursor w jego miejscu: wpisz albo przeciągnij nowe, potem „Na koniec”")
     if not choices:   # nothing near it: typing it again is the way, so it comes first

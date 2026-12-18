@@ -11,6 +11,9 @@ Word frequencies come from wordfreq by Robyn Speer, whose data is licensed under
 Creative Commons Attribution-ShareAlike 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/). The two lists are adapted
 (filtered and rounded) and are distributed under the same license, CC BY-SA 4.0.
+The letter models wodzik/data/pl.letters.npz and wodzik/data/en.letters.npz are
+computed from these two lists (tools/build_letter_model.py) and are distributed
+under the same license, CC BY-SA 4.0.
 
 wordfreq data is derived from Google Books Ngrams (http://books.google.com/ngrams),
 the Leeds Internet Corpus (http://corpus.leeds.ac.uk/list.html), Wikipedia
@@ -97,11 +100,11 @@ Copyright (c) 2017-2021 Ingy döt Net, Copyright (c) 2006-2016 Kirill Simonov.
 MIT License: PyYAML-LICENSE.txt.
 
 
-7. Lucide icons 1.73.0: wodzik/ui/icons
----------------------------------------
+7. Lucide icons 1.73.0: the private mode icon
+---------------------------------------------
 Copyright (c) 2026 Lucide Icons and Contributors. ISC License:
 wodzik/ui/icons/LICENSE.txt. The private mode icon of the top strip is Lucide's hat-glasses, its paths
-written into wodzik/ui/keygrid.py (_INCOGNITO), under the same license.
+written into wodzik/ui/keygrid.py (_INCOGNITO). The keys' icons are Wodzik's own.
 
 
 7a. Phosphor Icons 2.1.1 (Bold weight): wodzik/ui/icons/panel

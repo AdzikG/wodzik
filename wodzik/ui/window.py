@@ -38,7 +38,7 @@ PREVIEW_CHARS = 120   # of the last line typed, before cutting to the strip's wi
 STRIP_TEXT = 0.62     # height of the text preview relative to the strip
 DWELL_FRAME_MS = 33   # auto-click's progress line under the text preview, redrawn this often while timed
 CLICK_SLOP = 4        # pixels a press may move and still be a click on the strip, not a drag
-EDIT_ICON = "pencil"   # the Lucide icon after the text preview when its words can be edited
+EDIT_ICON = "w-pencil"   # the icon after the text preview when its words can be edited
 _PART_END = re.compile(r"[.?!…,;:]+\s+(?=\S)")   # the end of a sentence or clause another one has begun after
 
 
@@ -403,6 +403,28 @@ class TaskbarButton(QWidget):
         self.closed.emit()
 
 
+class SterOverlay(QWidget):
+    """Ster's indicator over the whole window, so it can be larger than the key grid (the grid would clip
+    it). Mouse events pass through to the widgets under it."""
+
+    def __init__(self, keys: KeyGrid, parent: QWidget):
+        super().__init__(parent)
+        self._keys = keys
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        keys.ster_overlay = self
+
+    def paintEvent(self, event) -> None:
+        keys = self._keys
+        if not keys._ster_veiled() or not keys.isVisible():
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        at = self.mapFromGlobal(keys.mapToGlobal(QPoint(0, 0)))   # a sibling: mapTo needs a parent
+        p.translate(at.x(), at.y())
+        keys._paint_ster(p)
+
+
 class KeyboardWindow(QWidget):
     geometry_changed = Signal()   # the user finished moving or resizing
     moving = Signal()             # moved or resized, also while a drag goes on (the ⋯ menu closes)
@@ -463,6 +485,7 @@ class KeyboardWindow(QWidget):
         self._root.addLayout(top, 0)
         self._root.addLayout(body, 1)
         self._boxes = (top, left, body, self._root)
+        self.ster_overlay = SterOverlay(self.keys, self)   # over everything; follows the window's size
         self.busy = BusyOverlay(self)   # over the keys and the panel; the top strip stays usable
 
         self._restore_geometry()
@@ -593,6 +616,8 @@ class KeyboardWindow(QWidget):
     def resizeEvent(self, event) -> None:
         self.fit_tools()
         self._place_busy()
+        self.ster_overlay.setGeometry(self.rect())
+        self.ster_overlay.raise_()
         self.moving.emit()
 
     def moveEvent(self, event) -> None:

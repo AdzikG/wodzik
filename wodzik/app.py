@@ -33,7 +33,7 @@ from .engine.ster import SCROLL, TEXT, Steer
 from .engine.personal import MIN_USES, PersonalDictionary, build_lexicon
 from .engine.emoji import EmojiIndex
 from .engine.lexicon import Lexicon, prune_cache
-from .engine.predictor import LANGUAGE_MODES, Predictor
+from .engine.predictor import LANGUAGE_MODES, LANGUAGES, Predictor
 from .engine.swipe import SURE_MARGIN, Retry, SwipeDecoder, path_key
 from .engine.swipe_net import T9_NET_FILE, SwipeNet
 from .engine.t9 import T9_END_RADIUS, T9_KEYS, T9_SIGMA
@@ -81,6 +81,9 @@ MAX_PASTE = 10_000_000   # characters the paste button takes from the clipboard
 INDEX_AT_ONCE = 300
 SYMBOL_LAYERS = ("sym1", "sym2")   # left for the letters when the focus moves to another text field
 STER_TICK_MS = 30                  # Ster: the caret moves or the page scrolls this often while it steers
+# Characters read before the caret after Ster moved it or before the paste button pastes: enough for the last
+# word (its space, the next-word guess, an address), no more. Kept in memory only, never learned or shown.
+PEEK_CHARS = 32
 SPREADSHEETS = frozenset(("excel.exe", "scalc.exe", "soffice.bin", "et.exe"))   # Ster moves by cells there
 STER_HINTS = {
     TEXT: "w bok przesuwa kursor po znakach, dalej po słowach, na końcu skacze na początek albo koniec wiersza; "
@@ -132,6 +135,7 @@ class Controller(QObject):
     plain_paste = Signal(object)      # the whole clipboard text for the paste button, None if private or not text
     paste_seen = Signal(object)       # the clipboard text after Ctrl+V, None if private or not text
     caret_seen = Signal(object)       # the text before the caret of the focused field (focusguard), None if unknown
+    peek_seen = Signal(object)        # (request number, the last PEEK_CHARS before the caret or None); see _peek
 
     def __init__(self, app: QApplication, settings: Settings):
         super().__init__()
@@ -242,6 +246,9 @@ class Controller(QObject):
         self._edit: dict | None = None
         self._edit_check: str | None = None   # the text expected before the caret right after an edit
         self.caret_seen.connect(self._on_caret_seen)
+        self._peek_asked = 0   # number of the last _peek; an older answer is dropped
+        self._peek_then: Callable[[str | None], None] | None = None
+        self.peek_seen.connect(self._on_peek_seen)
         self.window.handle.clicked.connect(self._open_edit)
         app.clipboard().dataChanged.connect(self._on_clipboard_changed)
         self._focus_from_outside = False   # the pending look was asked for by a click elsewhere or a new program
@@ -271,7 +278,7 @@ class Controller(QObject):
         self.window.keys.drop_target = self._swipe_over_bar
         self.window.keys.chosen.connect(self.on_choice)
         # Ster: the knob key steers the caret or scrolls (engine/ster.py); the timer runs only while it does
-        self.ster = Steer(float(settings.get("typing.ster_sensitivity")))
+        self.ster = Steer(float(settings.get("typing.ster_text_speed")), float(settings.get("typing.ster_scroll_speed")))
         self.window.keys.ster_zones = self.ster.zones()
         self._focus_editable = False   # the last look found a text field
         self._spreadsheet = False      # the foreground program is a spreadsheet
@@ -353,7 +360,12 @@ class Controller(QObject):
         except Exception:   # unreadable data files: the keyboard must still open for plain typing
             self.indexes_ready.emit()
             raise
+        # a word of any dictionary in small letters (text, mouse) is no name, whatever languages are in use
+        words = set() if self.personal.names_checked else set().union(*map(Lexicon.shipped_words, LANGUAGES))
         self.lexicons_loaded.emit(lexicons)
+        if words:
+            self.lexicon_indexed.emit(lambda: self.personal.restore_names(
+                lambda w: w.capitalize() in words and w not in words))
         self._prepare_indexes(lexicons)
         self._emoji = EmojiIndex()   # 20 ms; the bar shows emoji from the next key press on
         prune_cache()   # indexes of earlier dictionary versions, after this start's own are in place
@@ -372,6 +384,8 @@ class Controller(QObject):
                 decoders = (self.composer.t9, self.swipe_t9) if self.t9_mode else (self.swipe,)
                 for decoder in decoders:
                     decoder.prepare(lexicons.values())
+                for lexicon in lexicons.values():
+                    lexicon.tree()
             except Exception:
                 self._loading -= missing
                 raise
@@ -387,6 +401,8 @@ class Controller(QObject):
                 self.swipe_t9.prepare(lexicons.values())
             else:
                 self.swipe.prepare(lexicons.values())
+                for lexicon in lexicons.values():
+                    lexicon.tree()   # clicks that missed their letter
         finally:
             self.indexes_ready.emit()   # the overlay must come off even if something failed
 
@@ -419,6 +435,7 @@ class Controller(QObject):
         if lexicon is not None:
             for index in (self.swipe, self.swipe_t9, self.composer.t9):
                 index.prepare([lexicon])
+            lexicon.tree()
 
     def _update_learner(self, learner: PersonalDictionary, active, use) -> None:
         """Give the predictor the learner's lexicon with its swipe and T9 indexes; `active` is the one
@@ -494,6 +511,7 @@ class Controller(QObject):
             lex = self._code_lexicons[lang.id] = code_lexicon(lang)
             for index in (self.swipe, self.swipe_t9, self.composer.t9):   # a hundred-odd words: instant
                 index.prepare([lex])
+            lex.tree()
         names = self.code_names.get(lang.id)
         self.predictor.set_code(lex, names)
         self.composer.set_code(lang, names)
@@ -791,7 +809,7 @@ class Controller(QObject):
             elif self.settings.get("typing.t9_multitap"):
                 self.logic.multitap(key.value, T9_KEYS[key.value])   # letter by letter, no dictionary guess
             else:
-                self.logic.t9(key.value)
+                self.logic.t9(key.value, self.window.keys.click_at)
         elif key.kind == "marks":   # T9's key 1
             if self.logic.fn_active:
                 pass   # as a field: no macro on it
@@ -829,7 +847,8 @@ class Controller(QObject):
             # right click (or a hold on a key with one alternative): the letter variant if there is one,
             # else the digit; Alt + key: the letter variant only, never a digit or a symbol
             self.logic.char((key.alt or key.extra) if right else key.value,
-                            alt="" if right or not key.alt.isalpha() else key.alt)
+                            alt="" if right or not key.alt.isalpha() else key.alt,
+                            at=None if right else self.window.keys.click_at)
             self._digit_last = (not right and key.value.isdigit() and self.layer in SYMBOL_LAYERS
                                 and not self.logic.fn_active)
         elif key.id == "space" and key.alt and (right or self.logic.alt_chars) and not self.logic.fn_active:
@@ -965,14 +984,31 @@ class Controller(QObject):
         if self._selection[0]:
             self._clear_selection()   # a swiped word replaces the selection: the bar shows its readings
         context = self.composer.swipe_context()
-        read, margin = self.decoder.read(points, SWIPE_READINGS, context)
+        read, margin = self.decoder.read(points, SWIPE_READINGS, context, times=self.window.keys.swipe_times)
         words = self._retry.reorder(points, context, read)
+        case = self.logic.swipe_cased(["ab"])[0]   # as Shift and Caps Lock have it before the swipe takes them
         self.logic.swipe(words[:1 + readings_shown(read, words, margin)])
+        if words and self.composer.swiped_word() and self.settings.get("prediction.spell_swipes"):
+            # letters no dictionary word fits: read once the word is typed (2 ms), offered last, never typed
+            QTimer.singleShot(0, lambda word=self.composer.swiped_word(): self._offer_spelled(word, case))
         if words and self.composer.swiped_word():
             self._retry.begin(points, context, words[0])
             self._swiped_path = None if self.t9_mode else points
             self.gestures.begin("t9" if self.t9_mode else "qwerty", self.predictor.mode, points, words, context,
                                 self.window.keys.swipe_times)
+        self.refresh()
+
+    def _offer_spelled(self, word: str, case: str) -> None:
+        """After a swipe typed `word`: its letters read without a dictionary join the bar while the word is
+        still the swipe's (nothing typed meanwhile). case: "ab" swiped as "ab", "Ab" or "AB" (Shift, Caps)."""
+        spelled = self.decoder.spell_last()
+        if not spelled or self.composer.swiped_word() != word or self.composer.secret:
+            return
+        if case == "AB":
+            spelled = spelled.upper()
+        elif case == "Ab":
+            spelled = spelled[:1].upper() + spelled[1:]
+        self.composer.offer_spelled(spelled)
         self.refresh()
 
     def _reads_swipes(self) -> bool:
@@ -1512,7 +1548,20 @@ class Controller(QObject):
         Chrome or VS Code) keeps that mark when we put it back, or it would land in Win+V history and
         the cloud clipboard."""
         text, unlisted = item
+        if text and not self.composer.text and not self.composer.secret and self.watcher.available:
+            # what is before the caret is not known (a click, Ster): read its end first, so that a link
+            # pasted right after a word gets its space
+            self._peek(lambda seen: self._paste_plain_after(item, seen))
+            return
+        self._paste_plain_after(item, None)
+
+    def _paste_plain_after(self, item, seen: str | None) -> None:
+        """_paste_plain once the text before the caret is known as well as it can be (seen: read from the field)."""
+        text, unlisted = item
+        if seen and not self.composer.text:
+            self.composer.pasted(seen)
         if text:
+            self.composer.before_insert(text)   # "zobacz" + a link: a space between them
             self._pasted = preview(text)
             mime = QMimeData()
             mime.setText(text)
@@ -1693,6 +1742,33 @@ class Controller(QObject):
             if self.logic.mods["shift"] == ONCE:   # one selection, as one letter takes a single Shift
                 self.logic.mods["shift"] = OFF
             self.refresh()
+            # the caret is somewhere else now: the end of the text before it tells whether a swiped word
+            # there follows a word (and gets its space) and which word it follows
+            self._peek(self._after_ster_peek)
+
+    def _after_ster_peek(self, seen: str | None) -> None:
+        if seen and not self.composer.text and not self.window.keys.steering:
+            self.composer.pasted(seen)
+            self.refresh()
+
+    def _peek(self, then: Callable[[str | None], None]) -> None:
+        """Read the last PEEK_CHARS before the caret of the focused field off the UI thread, then call
+        `then` with them (None if the field does not tell, or in a password field) on the UI thread.
+        A newer request replaces an older one that is still waiting."""
+        if self.composer.secret or not self.watcher.available:
+            then(None)
+            return
+        self._peek_asked += 1
+        self._peek_then = then
+        asked = self._peek_asked
+        self.watcher.read_caret(PEEK_CHARS, lambda seen: self.peek_seen.emit((asked, seen)))
+
+    def _on_peek_seen(self, answer) -> None:
+        asked, seen = answer
+        if asked != self._peek_asked or self._peek_then is None:
+            return
+        then, self._peek_then = self._peek_then, None
+        then(None if self.composer.secret or seen is None else seen[-PEEK_CHARS:])
 
     def _ster_hint(self) -> None:
         how = ("Zatrzymaj kursor na Sterze, potem odsuń go: " if self.settings.get("accessibility.autoclick")
@@ -1791,9 +1867,10 @@ class Controller(QObject):
             self._ster_stop()
             self._rebuild_static_rows()
             self.refresh()
-        elif key == "typing.ster_sensitivity":
-            self.ster.sensitivity = float(self.settings.get(key))
-            self.window.keys.ster_zones = self.ster.zones()
+        elif key == "typing.ster_text_speed":
+            self.ster.text_speed = float(self.settings.get(key))
+        elif key == "typing.ster_scroll_speed":
+            self.ster.scroll_speed = float(self.settings.get(key))
         elif key == "typing.word_backspace":
             self._apply_options()
             self._rebuild_static_rows()

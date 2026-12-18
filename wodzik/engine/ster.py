@@ -8,16 +8,17 @@ seconds into actions; the caller sends them.
 from dataclasses import dataclass, field
 
 TEXT, SCROLL = "text", "scroll"
-# zone edges in key widths at sensitivity 1: inside DEAD nothing moves; then zone 1 to NEAR, zone 2 to FAR,
-# zone 3 beyond. A higher sensitivity draws them closer to the centre.
+# zone edges in key widths: inside DEAD nothing moves; then zone 1 to NEAR, zone 2 to FAR, zone 3 beyond
 DEAD, NEAR, FAR = 0.3, 1.0, 2.0
-CHARS_PER_S = (3.0, 8.0)     # zone 1, sideways: characters a second from its inner to its outer edge
-WORDS_PER_S = (3.0, 6.0)     # zone 2, sideways: words
-LINES_PER_S = (3.0, 10.0)    # zones 1 and 2, up and down: lines (3 a second all through zone 1)
-PAGES_PER_S = 2.0            # zone 3, up and down: pages
+# Rates at speed 1 (the settings' text_speed and scroll_speed multiply them). Halved 2026-12-11: twice
+# these was too quick for the user.
+CHARS_PER_S = (1.5, 4.0)     # zone 1, sideways: characters a second from its inner to its outer edge
+WORDS_PER_S = (1.5, 3.0)     # zone 2, sideways: words
+LINES_PER_S = (1.5, 5.0)     # zones 1 and 2, up and down: lines (1.5 a second all through zone 1)
+PAGES_PER_S = 1.0            # zone 3, up and down: pages
 # scrolling, wheel units a second: zone 1 in, zone 2 in, zone 2 out, zone 3 (2026-12-10: 120, 480, 2400, 3600
-# was too quick for the user)
-WHEEL_PER_S = (50.0, 200.0, 900.0, 1400.0)
+# was too quick for the user; 2026-12-11 halved again)
+WHEEL_PER_S = (25.0, 100.0, 450.0, 700.0)
 # wheel units sent at once at least (a notch is 120): small steps often, or a slow scroll goes in jerks
 # (30 was jerky for the user, 2026-12-10)
 WHEEL_STEP = 6
@@ -38,7 +39,8 @@ class Action:
 
 @dataclass
 class Steer:
-    sensitivity: float = 1.0
+    text_speed: float = 1.0           # multiplies the caret's rates (CHARS_PER_S ... PAGES_PER_S)
+    scroll_speed: float = 1.0         # multiplies WHEEL_PER_S
     mode: str = TEXT
     _acc: float = 0.0                 # steps owed in the current unit
     _unit: tuple = ()                 # (axis, zone, direction) of the steps owed
@@ -48,9 +50,8 @@ class Steer:
     _axis: str = ""                   # "x" or "y" while moving along it (AXIS_SWITCH), "" at rest
 
     def zones(self) -> tuple[float, float, float]:
-        """(dead, near, far) radii in key widths at this sensitivity."""
-        s = max(0.25, self.sensitivity)
-        return DEAD / s, NEAR / s, FAR / s
+        """(dead, near, far) radii in key widths."""
+        return DEAD, NEAR, FAR
 
     def start(self, mode: str) -> None:
         self.mode, self._acc, self._unit, self._jumped, self._wheel, self.moved = mode, 0.0, (), (), [0.0, 0.0], False
@@ -128,7 +129,7 @@ class Steer:
             low, high = (LINES_PER_S[0], LINES_PER_S[0]) if zone == 1 else LINES_PER_S
             inner, outer = (dead, near) if zone == 1 else (near, far)
         share = min(1.0, max(0.0, (d - inner) / (outer - inner)))
-        self._acc += (low + (high - low) * share) * dt
+        self._acc += (low + (high - low) * share) * max(0.1, self.text_speed) * dt
         count = int(self._acc)
         if not count:
             return []
@@ -148,10 +149,12 @@ class Steer:
         if zone == 0:
             return 0.0
         if zone == 3:
-            return WHEEL_PER_S[3]
-        if zone == 1:
-            return WHEEL_PER_S[0] + (WHEEL_PER_S[1] - WHEEL_PER_S[0]) * (d - dead) / (near - dead)
-        return WHEEL_PER_S[1] + (WHEEL_PER_S[2] - WHEEL_PER_S[1]) * (d - near) / (far - near)
+            speed = WHEEL_PER_S[3]
+        elif zone == 1:
+            speed = WHEEL_PER_S[0] + (WHEEL_PER_S[1] - WHEEL_PER_S[0]) * (d - dead) / (near - dead)
+        else:
+            speed = WHEEL_PER_S[1] + (WHEEL_PER_S[2] - WHEEL_PER_S[1]) * (d - near) / (far - near)
+        return speed * max(0.1, self.scroll_speed)
 
     def _scroll(self, dx: float, dy: float, dt: float) -> list[Action]:
         actions = []

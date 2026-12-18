@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPa
 from PySide6.QtWidgets import QWidget
 
 from .. import winapi
-from .keygrid import icon_pixmap
+from .keygrid import DIVER_BUBBLES, DIVER_KEYBOARD, icon_pixmap
 from .theme import Theme
 
 PAD = 3                # room around the circle for the ring of a rest
@@ -22,19 +22,15 @@ def _glyph(p: QPainter, box: QRectF, keyboard: QColor, bubbles: QColor, rise: fl
     p.save()
     p.translate(box.topLeft())
     p.scale(unit, unit)
-    pen = QPen(keyboard, 2)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawRoundedRect(QRectF(3, 13, 18, 8), 2, 2)
-    for x in (7, 10.3, 13.7, 17):
-        p.drawPoint(QPointF(x, 15.8))
-    p.drawLine(QPointF(8.5, 18.4), QPointF(15.5, 18.4))
-    pen.setColor(bubbles)
-    p.setPen(pen)
-    for x, y, r in ((9, 8.5, 1.6), (15.5, 9, 2.1), (12.5, 4, 1.1)):
-        p.drawEllipse(QPointF(x, y - rise), r, r)
+    p.setPen(Qt.PenStyle.NoPen)
+    shape = QPainterPath()   # odd-even filling: the keys are holes in the body
+    for x, y, w, h, r in DIVER_KEYBOARD:
+        shape.addRoundedRect(QRectF(x, y, w, h), r, r)
+    p.setBrush(keyboard)
+    p.drawPath(shape)
+    p.setBrush(bubbles)
+    for x, y, w, h, r in DIVER_BUBBLES:
+        p.drawRoundedRect(QRectF(x, y - rise, w, h), r, r)
     p.restore()
 
 

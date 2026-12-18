@@ -41,9 +41,9 @@ def test_text_sideways_characters_then_words_then_one_jump():
     steer = Steer()
     steer.start(TEXT)
     chars = keys(run(steer, -0.6, 0.1, 1.0))
-    assert list(chars) == [("left",)] and 3 <= chars[("left",)] <= 8      # the first at once, then 3-8 a second
+    assert list(chars) == [("left",)] and 2 <= chars[("left",)] <= 4      # the first at once, then 1.5-4 a second
     words = keys(run(steer, 1.5, 0.0, 1.0))
-    assert list(words) == [("ctrl", "right")] and 3 <= words[("ctrl", "right")] <= 6
+    assert list(words) == [("ctrl", "right")] and 2 <= words[("ctrl", "right")] <= 4
     jump = run(steer, 3.0, 0.0, 2.0)
     assert [a.keys for a in jump] == [("end",)]                            # once, however long it is held
     run(steer, 1.5, 0.0, 0.1)
@@ -55,17 +55,27 @@ def test_text_up_and_down_lines_then_pages_and_the_axis_locks():
     steer = Steer()
     steer.start(TEXT)
     lines = keys(run(steer, 0.3, 0.8, 1.0))                                # mostly down: no sideways step
-    assert list(lines) == [("down",)] and lines[("down",)] >= 3
+    assert list(lines) == [("down",)] and lines[("down",)] >= 2
     fast = keys(run(steer, 0.0, -1.9, 1.0))
-    assert list(fast) == [("up",)] and fast[("up",)] >= 8
+    assert list(fast) == [("up",)] and fast[("up",)] >= 4
     assert list(keys(run(steer, 0.0, 2.5, 1.0))) == [("pgdn",)]
 
 
-def test_a_higher_sensitivity_draws_the_zones_in():
-    steer = Steer(sensitivity=2.0)
-    steer.start(TEXT)
-    assert steer.zones() == (0.15, 0.5, 1.0)
-    assert list(keys(run(steer, 0.7, 0.0, 0.5))) == [("ctrl", "right")]   # words already at 0.7
+def test_text_and_scroll_speeds_are_set_apart():
+    def chars(speed: float) -> int:
+        steer = Steer(text_speed=speed)
+        steer.start(TEXT)
+        return keys(run(steer, 0.9, 0.0, 2.0))[("right",)]
+
+    def wheel(speed: float) -> int:
+        steer = Steer(scroll_speed=speed)
+        steer.start(SCROLL)
+        return -sum(a.wheel for a in run(steer, 0.0, 1.5, 2.0))
+    assert chars(2.0) >= 1.8 * chars(1.0) and chars(0.5) <= 0.6 * chars(1.0)
+    assert wheel(2.0) >= 1.8 * wheel(1.0) and wheel(0.25) <= 0.35 * wheel(1.0)
+    steer = Steer(text_speed=2.0)        # the text speed leaves scrolling alone
+    steer.start(SCROLL)
+    assert -sum(a.wheel for a in run(steer, 0.0, 1.5, 2.0)) == wheel(1.0)
 
 
 def test_scrolling_goes_both_ways_smoothly_and_faster_further_out():
@@ -155,6 +165,19 @@ def test_held_ster_reports_the_offset_in_key_widths_and_clicks_nothing(grid):
     grid.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, away, Qt.MouseButton.NoButton))
     assert grid.events == [("start", False), ("move", -1.5, -0.5), ("end",)]
     assert not grid.steering
+
+
+def test_only_scrolling_makes_the_keyboard_see_through(grid):
+    seen = []
+    grid.see_through.connect(seen.append)
+    at = grid.key_rect("ster").center()
+    away = QPointF(at.x() - 1.5 * grid._unit, at.y())
+    for scroll in (False, True):
+        grid.ster_scroll = scroll
+        grid.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, at))
+        grid.mouseMoveEvent(mouse(QEvent.Type.MouseMove, away))
+        grid.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, away, Qt.MouseButton.NoButton))
+    assert seen == [False, False, True, False]
 
 
 def test_a_rest_on_ster_steers_until_a_click_and_no_key_auto_clicks_meanwhile(grid):

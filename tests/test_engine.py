@@ -122,7 +122,7 @@ def test_fold_strips_diacritics_and_apostrophes():
 
 
 def test_neighbors_follow_qwerty_geometry():
-    assert set(NEIGHBORS["a"]) == set("qws")   # z sits under s, shifted by the Shift key
+    assert set(NEIGHBORS["a"]) == set("qwsz")
     assert "t" in NEIGHBORS["y"] and "p" not in NEIGHBORS["a"]
 
 
@@ -446,6 +446,24 @@ def test_macro_panel_shows_a_heading_and_the_first_five_macros_without_scrolling
     rows, _ = macro_rows({"a": ("", "Dzień  dobry")})
     assert rows[0][0].label == "MAKRA" and rows[1][0].label.endswith("Dzień dobry")
     assert len(rows) == 1 + MACRO_SHOWN and not rows[-1][0].enabled
+    assert not rows[1][0].tip   # the panel shows names, no tooltips; Fn+letter keys tip the whole name
+
+
+def test_with_fn_a_letter_key_tips_the_whole_name_of_its_macro():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from wodzik.ui import layouts
+    from wodzik.ui.keygrid import KeyGrid
+    from wodzik.ui.theme import build_theme
+    QApplication.instance() or QApplication([])
+    grid = KeyGrid(build_theme("dark"))
+    grid.set_rows(layouts.key_rows("letters", polish=True))
+    a = next(k for _, k in grid._cells if k.id == "c:a")
+    assert grid._tip_of(a) == ""
+    grid.set_states({}, False, False, {"a": "Podpis służbowy z pełnym adresem firmy"}, None, False)
+    assert grid._tip_of(a) == "Podpis służbowy z pełnym adresem firmy"
+    grid.deleteLater()
 
 
 def test_fn_macro_types_text_and_keys_then_releases_fn(kb):
@@ -673,6 +691,51 @@ def test_an_abbreviation_in_capitals_is_kept_and_can_be_added(learning):
     assert learning.personal.uses["ZOLW"] >= 2
 
 
+@pytest.fixture
+def after_wiem(learning):
+    """A keyboard whose language model knows "wiem, że" and "kot ze"."""
+    predictor = learning.composer.predictor
+    words = PL + [("wiem", 6.0), ("kot", 5.0)]
+    predictor.lexicons["pl"] = with_bigrams(words, {"wiem": {"że": 0.4, "ze": 0.001}, "kot": {"ze": 0.2}})
+    predictor.set_mode("pl")
+    return learning
+
+
+def test_space_adds_polish_letters_to_a_known_word_when_the_context_says_so(after_wiem):
+    composer = after_wiem.composer
+    typed(after_wiem, "wiem, ze")
+    assert composer.suggestions()[1] == "że"             # the bar shows what Space will do
+    typed(after_wiem, " ")
+    assert after_wiem.out.buffer == "wiem, że "
+    assert after_wiem.personal.pairs["wiem"] == {"że": 1}
+    after_wiem.key("back")                               # it was meant after all
+    assert after_wiem.out.buffer == "wiem, ze "
+    assert after_wiem.personal.pairs["wiem"] == {"ze": 1}
+    assert typed(after_wiem, "wiem, ze ") == "wiem, ze wiem, ze "   # ... and is not changed there again
+
+
+def test_a_known_word_stays_without_a_clear_context(after_wiem):
+    assert typed(after_wiem, "kot ze ") == "kot ze "
+    assert typed(after_wiem, "to laska ") == "kot ze to laska "
+    assert typed(after_wiem, "wiem ZE ").endswith("wiem ZE ")
+
+
+def test_a_picked_or_swiped_word_keeps_its_letters(after_wiem):
+    composer = after_wiem.composer
+    composer.options.auto_space = False                  # so that Space is clicked right after the word
+    typed(after_wiem, "wiem ze")
+    composer.pick("ze")
+    assert typed(after_wiem, " ") == "wiem ze "
+    typed(after_wiem, "wiem ")
+    composer.swipe(["ze"])
+    assert typed(after_wiem, " ") == "wiem ze wiem ze "
+
+
+def test_no_polish_letters_from_the_context_with_autocorrect_off(after_wiem):
+    after_wiem.composer.options.autocorrect = False
+    assert typed(after_wiem, "wiem ze ") == "wiem ze "
+
+
 def test_the_bar_offers_the_word_as_typed_after_an_autocorrect(learning):
     composer = learning.composer
     typed(learning, "to zolw ")
@@ -894,6 +957,35 @@ def test_password_is_not_kept_in_memory(kb):
     assert kb.out.buffer.replace("\n", "") == "Tajne1 haslb" and composer.text == "" and composer.word == ""
 
 
+def test_a_name_at_a_sentence_start_is_learned_with_its_capital():
+    from wodzik.engine.personal import PersonalDictionary
+    personal = PersonalDictionary()
+    predictor = Predictor({"pl": Lexicon([("Adrian", 3.0), ("widzi", 4.0), ("stół", 4.0)])}, "pl")
+    for text in ("Adrian ", "Stół ", "Blorp "):
+        out = BufferOutput()
+        typed(KeyboardLogic(out, Composer(out, predictor, TypingOptions(), personal), Clock()), text)
+    assert set(personal.uses) == {"Adrian", "stół", "blorp"}
+
+
+def test_names_learned_in_small_letters_get_their_capital_back_once(tmp_path):
+    from wodzik.engine.personal import PersonalDictionary
+    path = tmp_path / "personal.dat"
+    old = PersonalDictionary(path)
+    old.names_checked = False   # as a file of 0.14.0, which has no such mark
+    for word, uses in (("adrian", 3), ("Adrian", 1), ("text", 2)):
+        for _ in range(uses):
+            old.learn(word)
+    old.save()
+    personal = PersonalDictionary(path)
+    personal.restore_names(lambda w: w == "adrian")
+    assert personal.uses == {"Adrian": 4, "text": 2}
+    personal.learn("adrian", confirmed=True)   # asked for by the user afterwards
+    personal.save()
+    again = PersonalDictionary(path)
+    again.restore_names(lambda w: w == "adrian")
+    assert "adrian" in again.uses
+
+
 # --- T9 ---------------------------------------------------------------------------
 
 def t9(kb, digits):
@@ -943,6 +1035,106 @@ def test_t9_capital_at_sentence_start_and_unknown_keys(kb):
     kb.key("space")
     shown = t9(kb, "99999")   # no such word: every key still adds one letter
     assert shown.startswith("to. Dom ") and len(shown) == len("to. Dom ") + 5 and shown.endswith("www")
+
+
+def test_t9_a_click_on_the_field_beside_still_finds_the_word(kb):
+    for digits in ("365793", "32793", "3622793"):   # dobrze is 362793: a field beside, a click missing, one too many
+        t9(kb, digits)
+        assert "dobrze" in (kb.out.buffer, *kb.composer.suggestions()[0]) or kb.out.buffer.endswith("dobrze"), digits
+        kb.key("space")
+        assert kb.out.buffer.endswith("dobrze "), digits
+        kb.composer.reset()
+
+
+def test_t9_a_slip_put_right_by_space_is_undone_by_backspace_and_not_learned(kb):
+    from wodzik.engine.personal import PersonalDictionary
+    kb.composer.personal = PersonalDictionary()
+    kb.composer.options.autocorrect = False
+    t9(kb, "365793")
+    shown = kb.out.buffer
+    kb.composer.options.autocorrect = True
+    assert shown != "dobrze" and "dobrze" in kb.composer.suggestions()[0]   # without autocorrect only offered
+    kb.key("space")
+    assert kb.out.buffer == "dobrze "
+    kb.key("back")
+    assert kb.out.buffer == shown + " " and not kb.composer.personal.uses
+
+
+def test_t9_a_longer_word_typed_often_is_next_to_the_one_on_the_screen(learning):
+    predictor, personal = learning.composer.predictor, learning.personal
+    words = [("żart", 4.2), ("wart", 4.3), ("was", 5.5), ("żaru", 3.0), ("wast", 2.5), ("zastawka", 2.0)]
+    predictor.lexicons["pl"] = Lexicon(words)
+    predictor.set_mode("pl")
+
+    def bar(count):
+        learning.out.buffer = ""
+        learning.composer.reset()
+        t9(learning, "92782952"[:count])
+        return learning.composer.suggestions()[0]
+
+    for _ in range(2):                     # typed to the end in T9, its use counts
+        bar(8)
+        learning.key("space")
+        assert learning.out.buffer == "zastawka "
+    assert personal.uses["zastawka"] == 2 and bar(4)[0] != "zastawka"   # no habit yet
+    bar(8)
+    learning.key("space")
+    found = bar(4)
+    assert learning.out.buffer == "wart"   # the whole word stays on the screen, though zastawka is likelier here
+    assert found[0] == "zastawka" and found.count("zastawka") == 1 and "żart" in found
+    learning.key("space")
+    assert learning.out.buffer == "wart "
+    assert "zastawka" not in bar(3)[:1]
+    bar(4)
+    learning.pick("zastawka")
+    assert learning.out.buffer == "zastawka "
+    personal.block("zastawka")
+    assert "zastawka" not in bar(4)
+
+
+def test_t9_a_click_near_the_edge_counts_for_both_fields(predictor):
+    from wodzik.engine.t9 import T9Decoder, press
+    prices = press("6", (0.0, -0.5)).prices
+    assert prices[ord("3")] < 0.05 and prices[ord("9")] > 1.9 and press("6").prices[ord("3")] > 1.9
+    clicks = [press("3"), press("3", (0.0, 0.48)), press("6")]   # dom, the o clicked on the lower edge of def
+    first, _ = T9Decoder(predictor).read(clicks, 5, None)
+    assert first.word == "dom" and first.guess
+
+
+def test_t9_goes_on_with_the_word_left_of_the_caret(kb):
+    typed(kb, "Dom")
+    assert t9(kb, "8") == "Domu"
+    kb.key("back")
+    assert kb.out.buffer == "Dom" and kb.composer._t9 == ""
+    kb.toggle_mod("shift")   # Shift begins a new word
+    assert t9(kb, "8") == "DomT"
+
+
+def test_t9_a_word_right_after_a_comma_gets_its_space(kb):
+    t9(kb, "366")
+    kb.char(",")
+    assert t9(kb, "86") == "dom, to"
+    kb.key("space")
+    kb.composer.reset()
+    typed(kb, "to.")
+    assert t9(kb, "366").endswith("to.dom")   # onet.pl, plik.txt
+
+
+def test_key_tree_finds_what_a_plain_search_finds():
+    import numpy as np
+    from wodzik.engine.keytree import KeyTree
+    words = sorted({a + b + c + d for a in "ab" for b in "abc" for c in ("", "b", "c") for d in ("", "a", "c")})
+    tree = KeyTree.build(np.array(words, dtype="S24"), np.zeros(len(words), np.float32))
+    def click(key):
+        prices = np.full(256, np.inf, np.float32)
+        for other in "abc":
+            prices[ord(other)] = 0.0 if other == key else 1.0
+        return ord(key), prices
+    found = {words[at]: price for at, whole, _, price in tree.walk([click(k) for k in "abc"], 2.0, None, 0) if whole}
+    assert found == {w: sum(x != y for x, y in zip(w, "abc")) for w in words
+                     if len(w) == 3 and 0 < sum(x != y for x, y in zip(w, "abc")) <= 2}
+    edits = {words[at] for at, whole, _, _ in tree.walk([click(k) for k in "abc"], 1.0, (1, 1, 1, 1, 1), 0) if whole}
+    assert {"ab", "ac", "acb", "abcc"} <= edits and "bac" in edits
 
 
 def test_t9_swipe_over_the_fields(predictor):
@@ -1142,23 +1334,43 @@ def test_t9_offers_completions_of_the_shown_letter_first():
     assert logic.composer.suggestions(15)[0] == ["z", "wie", "was", "za", "ze", "zero"]
 
 
-def test_long_bar_does_not_trigger_the_two_slip_search_more_often(predictor):
-    calls = []
-    original = Predictor._slips
+def test_a_letter_clicked_near_the_edge_may_be_the_one_beside():
+    words = [("kot", 4.5), ("lot", 5.0), ("koty", 4.0)]
+    out = BufferOutput()
+    logic = KeyboardLogic(out, Composer(out, Predictor({"pl": Lexicon(words)}, "pl"), TypingOptions()), Clock())
+    bar = lambda: logic.composer.suggestions(5)[0]
+    for ch in "kot":
+        logic.char(ch, at=(0.0, 0.0))
+    assert bar()[0] == "kot"
+    logic.composer.reset()
+    for ch, at in zip("kot", ((0.48, 0.0), (0.0, 0.0), (0.0, 0.0))):   # on the edge of k and l: lot is more frequent
+        logic.char(ch, at=at)
+    assert bar()[0] == "lot" and out.buffer.endswith("kot")   # only offered: what was clicked stays
+    logic.key("space")
+    assert out.buffer.endswith("kot ")
 
-    def counting(prefix, start=0):
-        calls.append(prefix)
-        return original(prefix, start)
 
-    Predictor._slips = staticmethod(counting)
-    try:
-        predictor.suggest("dobrz", 5)
-        short = len(calls)
-        calls.clear()
-        predictor.suggest("dobrz", 15)
-        assert len(calls) == short
-    finally:
-        Predictor._slips = staticmethod(original)
+def test_clicks_stay_in_step_with_the_letters(kb):
+    for ch in "dpn":
+        kb.char(ch, at=(0.4, 0.0))
+    kb.key("back")
+    assert [c.letter for c in kb.composer._clicks_of("dp")] == ["d", "p"]
+    kb.pick("dom")
+    kb.char("t", at=(0.1, 0.0))
+    assert [c.letter for c in kb.composer._clicks_of("t")] == ["t"] and kb.composer._clicks_of("dom") is None
+    kb.composer.reset()
+    kb.composer.secret = True
+    kb.char("a", at=(0.1, 0.0))
+    assert kb.composer._clicks == []   # nothing of a password
+
+
+def test_the_letters_lie_where_the_keyboard_draws_them():
+    from wodzik.engine.textutil import LETTER_PLACES
+    from wodzik.ui.layouts import letter_centers
+    centers = letter_centers()
+    (left, top), q = centers["q"], LETTER_PLACES["q"]
+    for ch, (x, y) in LETTER_PLACES.items():
+        assert centers[ch] == (left + x - q[0], top + y - q[1]), ch
 
 
 def test_suggestion_row_flows_with_the_add_button_first():
@@ -1305,6 +1517,71 @@ def test_a_swiped_word_after_pasted_text_gets_its_space(kb):
     kb.composer.reset()
     kb.composer.pasted("hasło")        # a password field: nothing is kept
     assert kb.composer.text == ""
+
+
+def test_a_swiped_word_after_a_pasted_link_is_a_new_word(kb):
+    kb.composer.pasted("zobacz https://keep.google.com/#NOTE/1dLl")
+    kb.out.buffer = ""
+    kb.swipe(["Dom"])
+    assert kb.out.buffer == " Dom "      # a space before it, its case kept
+    kb.composer.pasted("adres test@")    # a pasted address that goes on: no space
+    kb.out.buffer = ""
+    kb.swipe(["gmail"])
+    assert kb.out.buffer == "gmail"
+    kb.composer.reset()
+    kb.out.buffer = ""
+    typed(kb, "test@gm")                 # typed by hand: the address goes on
+    kb.swipe(["ail"])
+    assert kb.out.buffer == "test@gmail"
+
+
+def test_text_from_the_paste_button_gets_a_space_after_a_word(kb):
+    def paste(before: str, text: str) -> str:
+        kb.composer.reset()
+        kb.out.buffer = ""
+        if before:
+            kb.composer.pasted(before)   # known before the caret (typed, or read from the field)
+        kb.composer.before_insert(text)
+        return kb.out.buffer
+    assert paste("zobacz", "https://example.com") == " "
+    assert paste("zobacz ", "https://example.com") == ""   # a space is there already
+    assert paste("zobacz (", "https://example.com") == ""  # after an opening bracket none
+    assert paste("zobacz", ".") == "" and paste("zobacz", " tu") == "" and paste("zobacz", ")") == ""
+    assert paste("", "https://example.com") == ""          # nothing known before the caret: none
+    kb.composer.reset()
+    kb.out.buffer = ""
+    typed(kb, "ala ma")                  # a word in progress is finished first
+    kb.composer.before_insert("link")
+    assert kb.out.buffer == "ala ma "
+    kb.composer.secret = True
+    assert paste("zobacz", "link") == ""
+
+
+def test_after_ster_the_end_of_the_field_is_read_and_a_stale_answer_dropped(kb):
+    from types import SimpleNamespace
+    from wodzik.app import Controller
+    answers = []
+    s = SimpleNamespace(composer=kb.composer, _peek_asked=0, _peek_then=None, refreshed=0,
+                        window=SimpleNamespace(keys=SimpleNamespace(steering=False)))
+    s.watcher = SimpleNamespace(available=True, read_caret=lambda n, answer: answers.append((n, answer)))
+    s.peek_seen = SimpleNamespace(emit=lambda a: Controller._on_peek_seen(s, a))
+    s.refresh = lambda: setattr(s, "refreshed", s.refreshed + 1)
+    for name in ("_peek", "_after_ster_peek"):
+        setattr(s, name, getattr(Controller, name).__get__(s))
+    s._peek(s._after_ster_peek)
+    s._peek(s._after_ster_peek)          # Ster again before the first answer came
+    assert [n for n, _ in answers] == [32, 32]
+    answers[0][1]("stare")               # the older answer: dropped
+    assert kb.composer.text == ""
+    answers[1][1]("x" * 50 + " poprawiony wyraz")
+    assert kb.composer.text == ("x" * 50 + " poprawiony wyraz")[-32:] and kb.composer.typed_text == ""
+    kb.out.buffer = ""
+    kb.swipe(["dom"])
+    assert kb.out.buffer == " dom "      # the swiped word after it gets its space
+    kb.composer.reset()
+    s.composer.secret = True             # a password field: nothing is read
+    s._peek(lambda seen: answers.append(seen))
+    assert answers[-1] is None and len(answers) == 3
 
 
 def test_pasted_text_guides_suggestions_but_is_never_shown_offered_or_learned(learning):

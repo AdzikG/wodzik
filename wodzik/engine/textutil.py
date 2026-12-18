@@ -7,7 +7,8 @@ _FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
 POLISH_ALT = {"a": "ą", "c": "ć", "e": "ę", "l": "ł", "n": "ń", "o": "ó", "s": "ś", "z": "ż", "x": "ź"}
 POLISH_DIACRITICS = frozenset("ąćęłńóśźż")
 
-_ROWS = (("qwertyuiop", 0.0), ("asdfghjkl", 0.5), ("zxcvbnm", 1.5))
+_ROWS = (("qwertyuiop", 0.0), ("asdfghjkl", 0.5), ("zxcvbnm", 1.0))   # as drawn: layouts.letter_centers()
+LETTER_PLACES = {ch: (x + off, y) for y, (row, off) in enumerate(_ROWS) for x, ch in enumerate(row)}
 
 
 def fold(text: str) -> str:
@@ -92,11 +93,10 @@ def context_of(before: str, extra: str = "", breaks: str = SENTENCE_BREAKS) -> s
 
 
 def _build_neighbors() -> dict[str, str]:
-    pos = {ch: (x + off, y) for y, (row, off) in enumerate(_ROWS) for x, ch in enumerate(row)}
     out = {}
-    for a, (ax, ay) in pos.items():
+    for a, (ax, ay) in LETTER_PLACES.items():
         out[a] = "".join(
-            b for b, (bx, by) in pos.items()
+            b for b, (bx, by) in LETTER_PLACES.items()
             if b != a and (ax - bx) ** 2 + (ay - by) ** 2 < 1.6
         )
     return out

@@ -1361,9 +1361,13 @@ class SettingsDialog(QDialog):
                            "Z autoklikiem wystarczy zatrzymać na niej kursor. Wyłączony: spacja wraca do pełnej "
                            "szerokości.",
                            self._switch("typing.ster")),
-                self._when(self._item("Czułość Steru", "Więcej: strefy (znaki, słowa, skok) bliżej środka, "
-                                      "wystarczy mniejszy ruch myszą.",
-                                      self._slider("typing.ster_sensitivity", 0.5, 2.0)),
+                self._when(self._item("Szybkość w tekście", "Jak szybko Ster przesuwa kursor po znakach, "
+                                      "słowach, wierszach i stronach. Mniej: wolniej i dokładniej.",
+                                      self._slider("typing.ster_text_speed", 0.25, 2.0)),
+                           lambda get: get("typing.ster"), "typing.ster"),
+                self._when(self._item("Szybkość przewijania", "Jak szybko Ster przewija okno poza polem "
+                                      "tekstowym. Mniej: wolniej i dokładniej.",
+                                      self._slider("typing.ster_scroll_speed", 0.25, 2.0)),
                            lambda get: get("typing.ster"), "typing.ster")),
             "Zaznaczenie i schowek",
             self._card(
@@ -1478,7 +1482,8 @@ class SettingsDialog(QDialog):
 
     def _prediction_page(self) -> QWidget:
         return self._column(self._card(
-            self._item("Autokorekta po spacji", "Uzupełnia polskie znaki i wielkie litery (pozno → późno)",
+            self._item("Autokorekta po spacji", "Uzupełnia polskie znaki i wielkie litery (pozno → późno), "
+                       "także z sensu zdania (wiem, ze → wiem, że)",
                        self._switch("prediction.autocorrect")),
             self._item("Spacja po podpowiedzi", "Po wybraniu słowa z paska albo swipe'ie od razu wstawia spację. "
                        "Wyłączona: następny swipe, liczba i jednoliterowe słowo (z, w, i) po swipe'ie same "
@@ -1496,7 +1501,11 @@ class SettingsDialog(QDialog):
             self._item("Następne słowo", "Po spacji pasek podpowiada, co zwykle pada dalej",
                        self._switch("prediction.next_word")),
             self._item("Emoji do wpisanego słowa", "serce, kot, brawo: pasek pokazuje pasujące emoji, a kliknięcie "
-                       "wstawia je w miejsce słowa", self._switch("prediction.emoji"))))
+                       "wstawia je w miejsce słowa", self._switch("prediction.emoji")),
+            self._item("Słowa spoza słownika ze swipe'a", "Gdy żadne słowo ze słownika nie pasuje do ruchu, pasek "
+                       "pokazuje na końcu litery odczytane z samego ruchu, bez polskich znaków. Nie są wpisywane "
+                       "same; wybrane trafiają do słownika. Trafiają mniej więcej co trzeci raz.",
+                       self._switch("prediction.spell_swipes"))))
 
     def _personal_page(self) -> QWidget:
         search, words, model = self._table(["Słowo", "Użycia", "Stan"], {1}, "Szukaj słowa")

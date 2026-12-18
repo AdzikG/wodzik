@@ -4,6 +4,42 @@ Wodzik nie aktualizuje się sam: nowa wersja to nowy instalator. Najnowsze na g�
 
 ## Niewydane
 
+## 0.16.0 (2026-12-18)
+
+- T9: długie słowo, które wpisano co najmniej 3 razy (np. zastawka), jest od czwartego kliknięcia na początku paska, zaraz za słowem widocznym w tekście. Wcześniej stało daleko za krótszymi słowami z tych samych pól. Spacja dalej zostawia to, co widać. Rzadsze słowa wpisane w T9 do końca są teraz zapamiętywane tak jak na QWERTY (wcześniej tylko wybrane z paska).
+
+- Spacja dopisuje polskie litery także wtedy, gdy słowo bez nich istnieje, a poprzednie słowo wyraźnie wskazuje na wersję z nimi: wiem, ze → wiem, że; kocham cie → kocham cię; mam nadzieje → mam nadzieję. Dotyczy słów klikanych litera po literze na QWERTY; słowa ze swipe'a, z paska i z T9 zostają bez zmian. Backspace zaraz po spacji albo przycisk `↶` przywraca wpisane. Wyłączysz razem z autokorektą w Ustawienia → Podpowiedzi → Autokorekta po spacji.
+
+- Przytrzymany Backspace, gdy kasuje całe słowa, przyspiesza: cztery pierwsze słowa znikają w dotychczasowym tempie, następne coraz szybciej, najwyżej około ośmiu na sekundę. Puszczenie klawisza wraca do zwykłego tempa.
+
+- Podpowiedzi na QWERTY biorą pod uwagę, w którym miejscu klawisza kliknięto: klik przy krawędzi może oznaczać literę obok, więc po pomyłce właściwe słowo częściej jest pierwsze, także w połowie pisania. Wpisany tekst się nie zmienia, spacja dalej nie podmienia nieznanych słów na podobne. Poprawione przy okazji: pomyłki między środkowym a dolnym rzędem (a i z, s i x, g i b) nie były rozpoznawane jako klawisz obok, a po niektórych błędnie wpisanych słowach klawiatura przycinała się na ułamek sekundy.
+
+- T9 wybacza pomyłki: kliknięcie pola obok, kliknięcie o jedno za mało albo za dużo nie gubi już słowa. Liczy się też, w którym miejscu pola kliknięto: klik przy krawędzi może oznaczać sąsiednie pole. Gdy wpisane pola nie dają żadnego słowa, spacja wstawia najbliższe, a Backspace zaraz po niej przywraca to, co było.
+
+- T9 dopisuje dalej do słowa, po którym stoi kursor (po skasowaniu końcówki ankieta → ankiet następne pole ciągnie to samo słowo), a po przecinku samo wstawia spację przed następnym słowem. Słowo spoza słownika po wielkiej literze ma dalej małe.
+
+- Imiona i nazwy z początku zdania (Adrian, Gdynia) są zapamiętywane wielką literą. Wcześniej wystarczyło raz zacząć od nich zdanie, a Wodzik przestawał poprawiać je na wielką literę i podpowiadał małą. Słowa zapamiętane tak wcześniej poprawią się same przy pierwszym uruchomieniu.
+
+- Nowe, własne ikony klawiszy: pełne kształty, których koniec rozsypuje się na kwadraciki. Mają je Backspace, Enter, Shift, emoji i dyktowanie oraz przyciski poprawiania słów. W tym samym stylu jest gałka Steru (kwadraciki w cztery strony) i znak trybu nurka (bąbelki są kwadratowe).
+
+- Słowa spoza słownika ze swipe'a: gdy żadne słowo ze słownika nie pasuje do ruchu, na końcu odczytów w pasku pojawiają się litery odczytane z samego ruchu (np. numpy, pyside), bez polskich znaków. Nie są wpisywane same; wybrane zastępuje słowo i trafia do Twojego słownika. Trafne mniej więcej co trzeci raz; pojawiają się tylko, gdy klawiatura nie jest pewna słowa, albo po wyraźnie wolnym swipe'ie: zwolnij, gdy piszesz słowo, którego słownik nie zna. W wolnym swipe'ie litery, na których kursor się zatrzymał, ważą przy odczycie więcej. Wyłączysz w Ustawienia → Podpowiedzi → Słowa spoza słownika ze swipe'a.
+
+- Nagrywanie gestów swipe zapisuje do 10000 gestów (wcześniej 3000).
+
+- Panel makr po Fn: nazwy na wszystkich przyciskach mają tę samą wielkość, a za długa kończy się wielokropkiem (wcześniej długie nazwy były mniejsze). Po najechaniu na klawisz z makrem przy włączonym Fn dymek pokazuje pełną nazwę makra.
+
+- Wskaźnik Stera jest dwa razy większy (w niskim oknie tyle, ile się mieści) i wyraźniejszy: krzyżyk i kółko przewijania mają cień i grubszy obrys, strzałki są pełne, aktywny kierunek ma poświatę, a napis nad nimi i punkt kursora są większe. Środek krzyżyka nie jest już pusty.
+
+- Ster w polu tekstowym nie robi już klawiatury przezroczystej: zostaje widoczna, bo zaraz się na niej pisze. Przezroczysta robi się tylko przy przewijaniu.
+
+- Ster jest o połowę wolniejszy: kursor w tekście i przewijanie. Zamiast suwaka „Czułość Steru” są dwa, osobno dla tekstu i dla przewijania (Ustawienia → Pisanie → Ster, 25–200%).
+
+- Poprawione: wyraz ze swipe'a wpisany zaraz po przesunięciu kursora Sterem doklejał się do poprzedniego wyrazu bez spacji. Teraz po puszczeniu Steru Wodzik odczytuje z pola ostatnie 32 znaki przed kursorem i wie, że stoi tam wyraz. Nie czyta nic w polu hasła, w wykluczonym programie ani w trybie prywatnym; odczytu nie zapisuje i się z niego nie uczy.
+
+- Poprawione: wyraz ze swipe'a zaraz po wklejonym linku doklejał się do niego bez spacji, bo Wodzik brał go za dalszy ciąg adresu. Teraz bez spacji idzie tylko adres, który piszesz sam, albo wklejony tekst kończący się np. na @, kropkę czy ukośnik.
+
+- Poprawione: przycisk „Wklej” w pasku (np. z linkiem) stawia spację, gdy kursor stoi zaraz za wyrazem. Nie stawia jej przed kropką, przecinkiem ani nawiasem zamykającym ani po nawiasie otwierającym.
+
 ## 0.14.0 (2026-12-10)
 
 - Nowy klawisz Ster: gałka za spacją (w T9 w miejscu Alt, a Alt w miejscu Win). Przytrzymaj ją i odsuń mysz: w polu tekstowym kursor idzie w bok po znakach, dalej po słowach, a na końcu skacze na początek albo koniec wiersza; w górę i w dół po wierszach, dalej po stronach. W arkuszu chodzi po komórkach. Gdzie indziej przewija okno, w które ostatnio kliknięto (strony, pliki, PDF-y), tym szybciej, im dalej odsuniesz mysz, choć kursor jest na klawiaturze. Z Shiftem zaznacza. Ruch idzie w jednym kierunku naraz: drobne odchylenie w bok albo w górę go nie zmienia. Na czas sterowania klawiatura robi się przezroczysta, a nad gałką widać, co się rusza: krzyżyk znaków, słów, wierszy i stron albo kółko ze strzałkami przewijania. Z autoklikiem wystarczy zatrzymać na nim kursor, a koniec to postój w środku. Kliknięcie pokazuje, co Ster robi w danym miejscu. Wyłączysz go i ustawisz czułość w Ustawienia → Pisanie → Ster; wyłączony oddaje miejsce spacji.

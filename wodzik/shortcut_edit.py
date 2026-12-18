@@ -38,7 +38,7 @@ def panel_fits(rows: list) -> bool:
                                         for button in row for field in ("text", "keys", "icon"))
         for row in rows)
 
-# icon: a file in ui/icons (Lucide) or a Segoe Fluent Icons code point; no icon: the text is the label
+# icon: a file in ui/icons/panel (Phosphor) or a Segoe Fluent Icons code point; no icon: the text is the label
 CATALOG: list[tuple[str, list[dict]]] = [
     ("Edycja", [
         {"icon": "undo-2", "text": "Cofnij", "keys": "ctrl+z"},

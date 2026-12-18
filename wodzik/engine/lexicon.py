@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .keytree import DEPTH, KeyTree
 from .textutil import START, fold
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -101,6 +102,7 @@ class Lexicon:
         # Folding one joined string is far faster than folding word by word.
         self.folds = fold("\n".join(self.words)).split("\n") if self.words else []
         self.zipf = np.array([e[1] for e in entries], dtype=np.float32)
+        self._tree: KeyTree | None = None
         self._index = {w: i for i, w in enumerate(self.words)}
         # Bigrams: followers of word i are _successors[_offsets[i]:_offsets[i + 1]];
         # row len(words) holds the words that start sentences.
@@ -135,6 +137,24 @@ class Lexicon:
                 if int(data["size"]) == len(lex):
                     lex.set_trigrams(data["keys"], data["offsets"], data["successors"], data["logp"])
         return lex
+
+    @staticmethod
+    def shipped_words(lang: str) -> set[str]:
+        """The words of a dictionary alone, for a question about a language that is not loaded."""
+        text = (DATA_DIR / f"{lang}.tsv").read_text(encoding="utf-8")
+        return {line.partition("\t")[0] for line in text.splitlines()}
+
+    def tree(self) -> KeyTree | None:
+        """The words as a tree of plain letters, for clicks that missed; None without words."""
+        if self._tree is None and self.words:
+            saved = load_cached(self, "letters")
+            if saved is not None and all(name in saved for name in KeyTree.FIELDS):
+                self._tree = KeyTree(saved, self.zipf)
+            else:
+                self._tree = KeyTree.build(np.array([f.encode("utf-8")[:DEPTH] for f in self.folds], dtype=f"S{DEPTH}"),
+                                           self.zipf)
+                save_cached(self, "letters", **self._tree.arrays())
+        return self._tree
 
     def set_bigrams(self, offsets, successors, logp) -> None:
         self._offsets, self._successors, self._logp = np.asarray(offsets), np.asarray(successors), np.asarray(logp)

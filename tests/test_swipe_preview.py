@@ -12,7 +12,7 @@ from wodzik.app import Controller
 from wodzik.engine.gestures import GestureLog
 from wodzik.engine.lexicon import Lexicon
 from wodzik.engine.predictor import Predictor
-from wodzik.engine.swipe import Retry, SwipeDecoder, qwerty_centers
+from wodzik.engine.swipe import SURE_MARGIN, Retry, SwipeDecoder, qwerty_centers
 from wodzik.ui import layouts
 from wodzik.ui.keygrid import KeyGrid
 from wodzik.ui.theme import build_theme
@@ -148,6 +148,79 @@ def test_the_network_reads_the_letters_of_a_path():
     assert chances.shape == (net.points, 27) and np.allclose(chances.sum(axis=1), 1, atol=1e-4)
     costs = net.costs(chances, ["kosztowna", "klawiatura", "kla", "klatura"])
     assert costs.argmin() == 1
+
+
+def test_spell_reads_letters_the_network_is_sure_of_under_the_letter_model():
+    from wodzik.engine.spell import LetterModel, spell
+    model = LetterModel.load("pl")
+    chances = np.zeros((4 * len("numpy") + 2, 27), dtype=np.float32)
+    chances[:, 0] = 1.0
+    for i, ch in enumerate("numpy"):   # each letter sure for two points, no letter between
+        row = 4 * i + 1
+        chances[row:row + 2] = 0.02 / 26
+        chances[row:row + 2, ord(ch) - 96] = 0.98
+    assert spell(chances, model) == ["numpy"]
+    after = model.row((16, 18, 26))   # after "prz" a "y" is far likelier than a "q"
+    assert after[ord("y") - 96] > after[ord("q") - 96] + 3
+
+
+def test_a_swipe_no_dictionary_word_fits_offers_its_letters_after_the_readings():
+    from wodzik.engine.swipe_net import SwipeNet
+    words = [("pisz", 5.0), ("psie", 4.0), ("pyszne", 4.0), ("sie", 6.0), ("dom", 5.0)]
+    centers = layouts.letter_centers()
+    stops = np.array([centers[ch] for ch in "pyside"])
+    line = np.concatenate([a + (b - a) * np.linspace(0, 1, 8)[:, None] for a, b in zip(stops, stops[1:])])
+    # "pysie" and "psie" both fit: the decoder is unsure, so it spells
+    decoder = SwipeDecoder(Predictor({"pl": Lexicon(words + [("pysie", 3.0)])}, "pl"), centers, net=SwipeNet())
+    found, margin = decoder.read(line.tolist(), 4, spell=True)
+    assert found and margin < SURE_MARGIN and decoder.spelled == "pyside"
+    decoder.read(line.tolist(), 4)   # not asked: nothing read
+    assert decoder.spelled == ""
+    # only "psie" fits: a sure reading is not second-guessed
+    decoder = SwipeDecoder(Predictor({"pl": Lexicon(words)}, "pl"), centers, net=SwipeNet())
+    found, margin = decoder.read(line.tolist(), 4, spell=True)
+    assert found[0] == "psie" and margin >= SURE_MARGIN and decoder.spelled == ""
+    # ... unless the swipe was slow: the user slows down for a word the dictionary lacks
+    length = float(np.hypot(*np.diff(line, axis=0).T).sum())
+    quick = np.linspace(0, length / 12, len(line)).tolist()   # 12 key widths a second, as usual
+    decoder.read(line.tolist(), 4, spell=True, times=quick)
+    assert decoder.spelled == ""
+    slow = np.linspace(0, length / 4, len(line)).tolist()
+    decoder.read(line.tolist(), 4, spell=True, times=slow)
+    assert decoder.spelled == "pyside"
+
+
+def test_a_pause_of_a_slow_swipe_pulls_the_letter_reading_towards_its_key():
+    from wodzik.engine.swipe_net import SwipeNet
+    centers = layouts.letter_centers()
+    decoder = SwipeDecoder(Predictor({"pl": Lexicon([("dom", 5.0)])}, "pl"), centers, net=SwipeNet())
+    a, g = np.array(centers["a"]), np.array(centers["g"])
+    path = a + (g - a) * np.linspace(0, 1, 41)[:, None]
+    times = np.linspace(0, 1, 41)
+    times[21:] += 1.0   # a second's stop on the middle point, over "d"
+    chances = np.full((32, 27), 1 / 27)
+    pulled = decoder._pull_pauses(chances, path.tolist(), times.tolist())
+    d = 1 + ord("d") - 97
+    assert pulled[:, d].max() > 0.5 > chances[:, d].max()
+    assert np.allclose(pulled.sum(axis=1), 1.0)
+    assert (pulled[:, d] > chances[:, d]).sum() == 1   # only where it stopped
+
+
+def test_spelled_letters_come_last_in_the_bar_and_replace_the_word_when_picked():
+    from wodzik.engine.composer import Composer, TypingOptions
+    from wodzik.engine.keyboard import KeyboardLogic
+    from wodzik.output import BufferOutput
+    out = BufferOutput()
+    predictor = Predictor({"pl": Lexicon([("psie", 4.0), ("pisz", 5.0)])}, "pl")
+    composer = Composer(out, predictor, TypingOptions())
+    logic = KeyboardLogic(out, composer, lambda: 0.0)
+    logic.swipe(["psie", "pisz"])
+    composer.offer_spelled("pyside")
+    assert composer.swipe_alternatives() == ["pisz", "pyside"]
+    composer.offer_spelled("pisz")   # a reading already offered: nothing new
+    assert composer.swipe_alternatives() == ["pisz", "pyside"]
+    logic.pick("pyside")
+    assert out.buffer == "pyside " and composer.swipe_alternatives() == []
 
 
 def test_the_t9_network_reads_the_fields_of_a_path():

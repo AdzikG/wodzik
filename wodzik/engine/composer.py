@@ -8,17 +8,21 @@ import re
 from dataclasses import dataclass
 
 from .code import SEPARATORS, CodeLanguage, in_prose, join, spaced_after, word_chars
+from .letters import letter_click
 from .personal import MIN_USES
 from .predictor import LANGUAGE_MODES
 from .swipe import path_key
-from .t9 import T9_KEYS, T9Decoder, letters_prefix
+from .t9 import T9_KEYS, Press, Reading, T9Decoder, digits_of, letters_prefix, press
 from .textutil import CODE_BREAKS, START, context_of, fold, graphemes, is_word_char, match_case, trailing_word
 
 SENTENCE_END = ".?!"
 ATTACHING_PUNCTUATION = ".,?!:;"
 SHORT_KEYS = 3   # a swiped word over at most this many keys is learned only if it is common or was picked
 OPENING = "([{\"'„«-/@#"  # a swiped word follows these without a space
+SPACED_MARKS = ",?!:;)]}”»…"   # a T9 word right after these gets the space; not after a dot (onet.pl, plik.txt)
+ADDRESS_JOINERS = "@./:-_#?=&"   # an address that ends with one of these goes on without a space
 MAX_CONTEXT = 200
+T9_WORDS = 16     # words read for the bar at every T9 key
 SWIPE_ALTERNATIVES = 5   # other readings of a swipe shown in the bar at most; the rest of it guesses the next word
 # After a sure swipe (swipe.SURE_MARGIN) fewer: on recorded gestures 3 lost 1 correction in 2300 against 5, and the next
 # word comes sooner. Other forms of the word (przykładu: przykłady) are no longer offered: picked 4 times in 2255 swipes.
@@ -80,6 +84,11 @@ class Composer:
         self._t9 = ""                # T9 keys pressed for the word in progress
         self._t9_shown = ""          # what that word currently looks like in the application
         self._t9_case = ""           # "", "title" or "upper"
+        self._presses: list[Press] = []   # the same keys with where in the field each was clicked
+        self._t9_first: Reading | None = None   # the reading on the screen, and the words for the bar
+        self._t9_words: list[str] = []
+        self._t9_kept = ""           # letters that already stood in the text and that the word goes on from
+        self._clicks: list[tuple[str, tuple[float, float] | None]] = []   # letters of the word in progress, see type_char
         self.options = options or TypingOptions()
         self.text = ""
         self._foreign = 0            # leading characters of self.text that were pasted, not typed
@@ -87,7 +96,10 @@ class Composer:
         self.cap_pending = False     # next letter starts a sentence
         self._spaced: str | None = None   # self.text right after the last Space: a second one makes ". "
         self._revert: tuple[str, str] | None = None  # (typed, corrected) of the last autocorrect
+        self._meant: set[tuple[str, str]] = set()   # (word before, word) whose Polish letters the user took back
+        self._revert_learns = True   # taking it back says "this is a word"; not for T9, where only keys were typed
         self._swiped: tuple[str, list[str]] | None = None  # (typed word, other readings) of the last swipe
+        self._spelled = ""   # its letters read without a dictionary, offered after the readings (offer_spelled)
         self._swipe_noted = False   # its word pair was recorded
         self._swipe_learned: str | None = None   # the use of the swiped word counted in the personal dictionary
         self._finished: tuple | None = None   # (typed, corrected or None, learned or None) of the last finished word
@@ -131,6 +143,14 @@ class Composer:
             return False
         token = text.rsplit(None, 1)[-1]
         return "@" in token or "://" in token or token[:4].lower() == "www." or DOTTED.search(token) is not None
+
+    def _continues_address(self) -> bool:
+        """A swiped or pasted word carries on the address before the caret (test@ + gmail, without a space)
+        while the address is being typed, or when it ends with a character that joins its parts. After a
+        whole address that was pasted or read from the field (a link) it is a new word."""
+        if not self._in_address():
+            return False
+        return len(self.text) > self._foreign or self.text[-1] in ADDRESS_JOINERS
 
     def _context(self, before: str) -> str | None:
         if self.coding:
@@ -225,6 +245,7 @@ class Composer:
     def reset(self) -> None:
         self._join = None   # the caret may be anywhere now: the name being joined is out of reach
         self.text = ""
+        self._clicks = []
         self._foreign = 0
         self.auto_space = False
         self.cap_pending = False
@@ -235,10 +256,11 @@ class Composer:
         self._t9_end()
 
     def pasted(self, text: str) -> None:
-        """Text was pasted where the caret is: its end becomes the text before the caret, as if typed,
-        so a swiped word gets its space after it, a period attaches to it, and the next word is guessed
-        from its last one. Nothing is kept in a password field. The pasted text only guides the
-        suggestions: it is not shown in the text preview (typed_text) and nothing is learned from it."""
+        """Text before the caret became known from outside: it was pasted, or read from the field after
+        Ster moved the caret. Its end becomes the text before the caret, as if typed, so a swiped word
+        gets its space after it, a period attaches to it, and the next word is guessed from its last one.
+        Nothing is kept in a password field. This text only guides the suggestions: it is not shown in
+        the text preview (typed_text) and nothing is learned from it."""
         if self.secret or not text:
             return
         self.reset()
@@ -258,12 +280,10 @@ class Composer:
             return [], None
         self._sync_prose()
         if self._t9:  # other words for the same keys, then longer words that start with them
-            exact, longer = self._t9_words(k)
-            # completions of what is on the screen come before those that read the keys differently:
-            # after key 9 shows "w", words in w- are offered ahead of words in z-
-            shown = fold(self._t9_shown)
-            longer.sort(key=lambda w: not fold(w).startswith(shown))   # stable: likelihood order is kept within
-            return [w for w in dict.fromkeys(exact + longer) if w != self._t9_shown][:k], None
+            if k > T9_WORDS:
+                self._t9_read(k)
+            words = dict.fromkeys(self._t9_fitted(w) for w in self._t9_words)
+            return [w for w in words if w != self._t9_shown][:k], None
         if self._swiped_tail():
             # the other readings of the swipe just made, then guesses of the next word
             items = self.swipe_alternatives()
@@ -283,39 +303,70 @@ class Composer:
             if capitalize:
                 items = list(dict.fromkeys(w[0].upper() + w[1:] for w in items))
             return items, None
-        items = self.predictor.suggest(word, k, context)
-        auto = self.predictor.autocorrect(word) if word and self.options.autocorrect else None
+        items = self.predictor.suggest(word, k, context, self._clicks_of(word))
+        auto = self._correction(word)
         if auto and auto not in items:
             items = [auto] + items[: k - 1]
         return items, auto
 
+    def _clicks_of(self, word: str) -> list | None:
+        """How the letters of the word in progress were clicked; None when they were not all clicked one by one."""
+        plain = fold(word)
+        if len(self._clicks) != len(plain) or any(ch != there for (ch, _), there in zip(self._clicks, plain)):
+            return None
+        return [letter_click(ch, at) for ch, at in self._clicks]
+
     # --- T9 ---------------------------------------------------------------------
 
-    def t9_key(self, digit: str, case: str = "") -> None:
+    def t9_key(self, digit: str, case: str = "", at: tuple[float, float] | None = None) -> None:
         """One press of a T9 key: the word in progress becomes the best match for the keys so far.
 
         case: "title" or "upper", read when the press starts a new word.
+        at: where in the field it was clicked, from its centre in widths and heights of the field.
         """
         self._end_swipe()
         self._revert = None
         self.auto_space = False
-        if not self._t9:
+        if not self._t9 and not self._t9_go_on(case):
+            if (self.options.auto_space and self.text and self.text[-1] in SPACED_MARKS
+                    and not self._continues_address()):
+                self._emit(" ")   # dom,kot: a new word begins
             self._t9_case = case
             self._t9_shown = ""
         self.cap_pending = False
         self._t9 += digit
-        self._t9_show(fallback=self._t9_shown + self._cased(T9_KEYS[digit][0]))
+        self._presses.append(press(digit, at))
+        letter = T9_KEYS[digit][0]
+        upper = self._t9_case == "upper" or (self._t9_case == "title" and not self._t9_shown)
+        self._t9_show(fallback=self._t9_shown + (letter.upper() if upper else letter))
 
-    def _t9_words(self, k: int) -> tuple[list[str], list[str]]:
+    def _t9_go_on(self, case: str) -> bool:
+        """The caret stands right after letters (ankiet, left of ankieta): the next key goes on with that
+        word. Not after Shift, which begins a new one."""
+        letters = trailing_word(self.text)
+        digits = digits_of(letters)
+        if case or not letters or len(digits) != len(letters) or not set(digits) <= T9_KEYS.keys() or self._in_address():
+            return False
+        self._t9_case = "upper" if len(letters) > 1 and letters.isupper() else "title" if letters[0].isupper() else ""
+        self._t9, self._presses = digits, [press(d) for d in digits]
+        self._t9_kept = self._t9_shown = letters
+        return True
+
+    def _t9_read(self, k: int = T9_WORDS) -> None:
         before = self.text[: len(self.text) - len(self._t9_shown)]
-        exact, longer = self.t9.candidates(self._t9, k, self._context(before))
-        return [self._cased(w) for w in exact], [self._cased(w) for w in longer]
+        self._t9_first, self._t9_words = self.t9.read(self._presses, k, self._context(before), self.options.autocorrect,
+                                                      self._t9_kept)
+
+    def _t9_fitted(self, word: str) -> str:
+        """A word in the capitals asked for; the letters it goes on from stay as they stand."""
+        word, kept = self._cased(word), self._t9_kept
+        return kept + word[len(kept):] if word.lower().startswith(kept.lower()) else word
 
     def _t9_show(self, fallback: str) -> None:
         """Replace the visible word in progress with the current best reading of the keys."""
-        before = self.text[: len(self.text) - len(self._t9_shown)]
-        word = self.t9.display(self._t9, self._context(before))
-        best = letters_prefix(self._cased(word), len(self._t9)) if word else fallback
+        self._t9_read()
+        first = self._t9_first
+        best = letters_prefix(self._t9_fitted(first.word), first.letters) if first else fallback
         self._replace(self._t9_shown, best)
         self._t9_shown = best
 
@@ -343,7 +394,8 @@ class Composer:
     def _t9_end(self) -> bool:
         """Leave the word in progress as it stands; True if there was one."""
         active = bool(self._t9)
-        self._t9 = self._t9_shown = self._t9_case = ""
+        self._t9 = self._t9_shown = self._t9_case = self._t9_kept = ""
+        self._presses, self._t9_first, self._t9_words = [], None, []
         return active
 
     # --- swipe ------------------------------------------------------------------
@@ -362,7 +414,7 @@ class Composer:
             self._join_boundary()
             self._join_put(words[0])
             return
-        address = self._in_address()
+        address = self._continues_address()
         if address:   # test@ + gmail: an address is lowercase, its parts carry on without spaces
             words = [w.lower() for w in words]
         self._finish_word()
@@ -382,10 +434,26 @@ class Composer:
         self.cap_pending = False
         self._swiped = (words[0], list(words[1:]))
 
+    def before_insert(self, text: str) -> None:
+        """`text` from the paste button is about to land at the caret: like a swiped word it starts a new
+        word, so after a word it gets a space ("zobacz" + a link), unless it starts with a space or
+        attaches to what is before it (. , ) and the like). The word in progress is finished first."""
+        if self.secret or not text:
+            return
+        self._end_swipe()
+        self._revert = None
+        if self._join is not None:
+            return   # joining a name in code: the pasted text is part of it
+        self._finish_word()
+        self._sync_prose()
+        if not text[0].isspace() and text[0] not in ATTACHING_PUNCTUATION + ")]}" and self._space_before_swipe():
+            self._emit(" ")
+        self.auto_space = False
+
     def _space_before_swipe(self) -> bool:
         """A swiped word is a new word: it gets a space after a word, but not after ( [ " and the like.
         In code only after a name: self.|name, foo(|bar and x =|... need none or have one already."""
-        if not self.text or self.text[-1].isspace() or self._in_address():
+        if not self.text or self.text[-1].isspace() or self._continues_address():
             return False
         if self.coding:
             return self.text[-1].isalnum() or self.text[-1] in self._extra
@@ -401,6 +469,7 @@ class Composer:
     def _end_swipe(self, deleted: bool = False) -> None:
         """The readings of the last swipe leave the bar; its word is now final."""
         swiped, self._swiped = self._swiped, None
+        self._spelled = ""
         if deleted:
             self._unlearn_swipe()
             if swiped and self._swipe_noted:   # the text still ends with it: what it followed is taken back too
@@ -410,8 +479,18 @@ class Composer:
             self.on_swipe_settled(None if deleted else swiped[0])
 
     def swipe_alternatives(self) -> list[str]:
-        """Other readings of the last swipe that the bar offers; picking one replaces the typed word."""
-        return self._swiped[1][:SWIPE_ALTERNATIVES] if self._swiped_tail() else []
+        """Other readings of the last swipe that the bar offers; picking one replaces the typed word.
+        The letters read without a dictionary (offer_spelled) come last."""
+        if not self._swiped_tail():
+            return []
+        items = self._swiped[1][:SWIPE_ALTERNATIVES]
+        return items + [self._spelled] if self._spelled and self._spelled not in items else items
+
+    def offer_spelled(self, word: str) -> None:
+        """Letters of the last swipe that no dictionary word fits (SwipeDecoder.spelled): offered after its
+        readings, never typed by themselves. Picked, they replace the word and are learned like any word."""
+        if self._swiped and word and word.lower() not in {w.lower() for w in (self._swiped[0], *self._swiped[1])}:
+            self._spelled = word
 
     def swiped_word(self) -> str:
         """The word of the last swipe while its readings are still offered, else ''."""
@@ -434,7 +513,17 @@ class Composer:
         singles = set().union(*(ONE_LETTER_WORDS.get(lang, ()) for lang in LANGUAGE_MODES[self.predictor.mode]))
         return (ch.isdigit() or ch.lower() in singles) and not self.predictor.in_languages(word + ch)
 
-    def type_char(self, ch: str) -> None:
+    def type_char(self, ch: str, at: tuple[float, float] | None = None) -> None:
+        """at: where on its key a letter was clicked, from the centre in widths and heights of the key: near
+        the edge the letter beside it may have been meant, which the suggestions take into account."""
+        self._type_char(ch)
+        if self.secret or not is_word_char(ch, self._extra):
+            return
+        if len(self.word) <= 1:
+            self._clicks = []
+        self._clicks.append((fold(ch), at))
+
+    def _type_char(self, ch: str) -> None:
         if self._new_word_after_swipe(ch):
             self._emit(" ")
         self._end_swipe()
@@ -549,7 +638,11 @@ class Composer:
         """One character back. whole_swipe: right after a swipe the whole swiped word goes."""
         if self._t9:  # take back the last key press of the word in progress
             self._t9 = self._t9[:-1]
-            if self._t9:
+            self._presses.pop()
+            if self._t9_kept and len(self._t9) <= len(self._t9_kept):   # back to the letters that stood there
+                self._replace(self._t9_shown, self._t9_kept)
+                self._t9_end()
+            elif self._t9:
                 self._t9_show(fallback=self._t9_shown[:-1])
             else:
                 self.out.backspace(len(self._t9_shown))
@@ -565,15 +658,13 @@ class Composer:
             self._revert = None
             return
         if self._revert and self.text.endswith(self._revert[1] + " "):
-            typed, corrected = self._revert
-            self._replace(corrected + " ", typed + " ")
-            self._revert = None
-            self._learn(typed, confirmed=True)  # undoing the correction says: this is a word
+            self._take_back()
             return
         self._revert = None
         self.auto_space = False
         self.out.backspace(1)
         self.text = self.text[:-1]
+        self._clicks = self._clicks[:-1]
         self._after_deletion()
 
     def backspace_word(self) -> bool:
@@ -591,7 +682,7 @@ class Composer:
             return False
         tail = self._swiped_tail()
         self._end_swipe(deleted=bool(tail) and count >= len(tail))
-        self._t9 = self._t9_shown = self._t9_case = ""
+        self._t9_end()
         self._revert = None
         self.auto_space = False
         self.out.backspace(count)
@@ -641,10 +732,12 @@ class Composer:
             # The choice is made: the other readings leave the bar, which now guesses the next word.
             # The word still counts as swiped, so Backspace right after it takes the whole word back.
             self._swiped = (suggestion, [])
+            self._spelled = ""
             return
         self._end_swipe()
         self._t9_end()
         self._sync_prose()
+        self._clicks = []   # picked: Space after it changes nothing
         self._replace(self.word, suggestion)
         self._learn(suggestion)  # a personal word that gets picked moves up
         self._note_pair(suggestion)
@@ -698,9 +791,13 @@ class Composer:
         self.cap_pending = new in SENTENCE_END and self._sentence_ends(self.text.rstrip(" "))
 
     def drop_suggestion(self, word: str) -> None:
-        """The user blocked a word: take it out of the readings of the last swipe as well."""
+        """The user blocked a word: take it out of the readings of the last swipe or of the T9 keys as well."""
+        if self._t9:
+            self._t9_read()
         if self._swiped:
             self._swiped = (self._swiped[0], [w for w in self._swiped[1] if w.lower() != word.lower()])
+        if self._spelled.lower() == word.lower():
+            self._spelled = ""
 
     def correction_undo(self) -> str | None:
         """The word as typed, while the autocorrect Space just made can still be taken back (sla for ślą)."""
@@ -711,12 +808,8 @@ class Composer:
     def undo_correction(self) -> None:
         """Bring back the word as typed in place of its correction; it goes into the personal dictionary,
         so it is not corrected again (as Backspace right after the correction, but asked for in the bar)."""
-        typed = self.correction_undo()
-        if typed is None:
-            return
-        self._replace(self._revert[1] + " ", typed + " ")
-        self._revert = None
-        self._learn(typed, confirmed=True, asked=True)
+        if self.correction_undo() is not None:
+            self._take_back(asked=True)
 
     # --- editing a word typed earlier ----------------------------------------------
 
@@ -899,8 +992,10 @@ class Composer:
             return None   # part of it was pasted
         if not self.coding:   # in code the case is part of the name: User and user are two names
             before = self.text[: self.text.rfind(word)] if word in self.text else ""
-            if self._context(before) == START and word == word.capitalize():
-                word = word.lower()  # the capital came from the sentence start, not from the word
+            # the capital came from the sentence start, not from the word; but Adrian is never adrian
+            if (self._context(before) == START and word == word.capitalize()
+                    and not self.predictor.only_capitalized(word)):
+                word = word.lower()
             if word not in learner.uses and word.lower() in learner.uses:
                 word = word.lower()  # a known word typed with a capital is still that word
         if not learner.accepts(word):
@@ -940,19 +1035,48 @@ class Composer:
         if pair and self.predictor.canonical(pair.split(" ")[0]) is not None:
             learner.note_pair(pair, current, change)   # also after the two previous words
 
+    def _correction(self, word: str) -> str | None:
+        """What Space puts in place of `word`, the one in progress; None to keep it. A known word gets its Polish
+        letters from the context (ze: że) only when it was clicked letter by letter: one picked or swiped is meant."""
+        if not word or not self.options.autocorrect:
+            return None
+        fixed = self.predictor.autocorrect(word)
+        if fixed or self._join is not None or self._clicks_of(word) is None or self._meant_here(word) in self._meant:
+            return fixed
+        return self.predictor.accented(word, self._context(self.text[: len(self.text) - len(word)]))
+
+    def _meant_here(self, word: str, end: str = "") -> tuple[str, str]:
+        """The word before `word`, which ends the text (with `end` after it), and the word itself."""
+        before = self._context(self.text[: len(self.text) - len(word) - len(end)])
+        return (before or "").lower(), word.lower()
+
+    def _take_back(self, asked: bool = False) -> None:
+        """Put the word as typed in place of the correction Space has just made."""
+        typed, corrected = self._revert
+        self._revert = None
+        known = self._revert_learns and self.predictor.knows(typed)   # only its Polish letters came from the context
+        if known:
+            self._note_pair(corrected, change=-1)
+        self._replace(corrected + " ", typed + " ")
+        if self._revert_learns:
+            self._learn(typed, confirmed=True, asked=asked)   # undoing the correction says: this is a word
+        if known:
+            self._note_pair(typed)
+            self._meant.add(self._meant_here(typed, " "))
+
     def _finish_word(self) -> tuple[str, str] | None:
         self._sync_prose()   # a word in a comment is learned as text, a name in code as code
-        shown = self._t9_shown
-        if self._t9_end():
-            self._note_pair(shown)
-            return None  # a T9 word is a dictionary word already: nothing to correct or learn
+        self._revert_learns = not self._t9
+        if self._t9:
+            return self._t9_finish()
         word = self.word
         if not word:
             return None
         if self._in_address():   # kept as typed; an e-mail address is learned whole, without a closing dot
             self._learn(word.rstrip(".:-/"))
             return None
-        fixed = self.predictor.autocorrect(word) if self.options.autocorrect else None
+        fixed = self._correction(word)
+        self._clicks = []
         if not fixed:
             self._finished = (word, None, self._learn(word))
             self._note_pair(word)
@@ -961,6 +1085,27 @@ class Composer:
         self._note_pair(fixed)
         self._finished = (word, fixed, None)
         return word, fixed
+
+    def _t9_finish(self) -> tuple[str, str] | None:
+        """The T9 word is over. A dictionary word is right as it is: its use is counted, as for one typed on
+        QWERTY, unless it is a guess on other keys, as a wrong one would win more and more often. When the
+        keys make none, only the beginning of a longer one, a whole word on keys that differ a little is
+        likelier than that; Backspace brings the letters back."""
+        shown, first = self._t9_shown, self._t9_first
+        exact = self.t9.is_word(self._t9)
+        whole = exact or (first is not None and first.whole)
+        meant = None
+        if not whole and not self._t9_kept and self.options.autocorrect and not self.secret:
+            meant = self.t9.repaired(self._presses, self._context(self.text[: len(self.text) - len(shown)]))
+            meant = meant and self._cased(meant)
+        self._t9_end()
+        if not meant or meant == shown:
+            if exact and not (first is not None and first.guess) and self.predictor.canonical(shown) is not None:
+                self._learn(shown)
+            self._note_pair(shown)
+            return None
+        self._replace(shown, meant)
+        return shown, meant
 
     def _emit(self, text: str) -> None:
         self.out.text(text)
